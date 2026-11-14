@@ -11,6 +11,7 @@
 #include <sys/time.h>
 #include "config.h"
 #include "node_proto.h"
+#include "version.h"
 
 static const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const int SEND_TRIES = 5;           // on one channel, before looking for the hub on the others
@@ -22,6 +23,7 @@ RTC_DATA_ATTR static uint32_t counter = 0;
 RTC_DATA_ATTR static bool lastReportedActive = false;
 RTC_DATA_ATTR static bool alertWaiting = false;  // an alert the hub has not confirmed
 RTC_DATA_ATTR static time_t alertAt = 0;         // when it happened, on the node's own clock, which goes on in deep sleep
+RTC_DATA_ATTR static bool saving = false;        // the battery is low, so the node reports less often
 
 // Kept in flash: the node's own key, and the hub it paired with.
 struct Pairing {
@@ -205,6 +207,29 @@ static uint8_t batteryPercent() {
 #endif
 }
 
+// Saving starts at SAVING_BELOW_PERCENT and ends only at SAVING_UNTIL_PERCENT, so a reading near the limit does not
+// switch it back and forth. A battery the node cannot read never starts it.
+static void noteBattery(uint8_t percent) {
+  if (percent > 100) return;
+  if (percent <= SAVING_BELOW_PERCENT) saving = true;
+  else if (percent >= SAVING_UNTIL_PERCENT) saving = false;
+}
+
+static uint32_t reportEveryS() { return saving ? REPORT_EVERY_S * SAVING_SLOWER : REPORT_EVERY_S; }
+
+// Tells the hub how often to expect the node, and what it is. Not confirmed: it goes again with the next regular report.
+static void sendInfo() {
+  NpInfo info;
+  info.everyS = reportEveryS();
+  info.saving = saving;
+  info.sensor = SENSOR_NAME;
+  info.version = NODE_VERSION;
+  uint8_t message[NP_INFO_MAX_LEN];
+  int len = npInfoMessage(info, myMac, pairing.nodeKey, message);
+  esp_now_send(pairing.hubMac, message, len);  // on the channel the hub just confirmed on
+  delay(50);                                   // so it is on the air before the node sleeps
+}
+
 // ---- sleep ----
 
 static void sleepFor(uint32_t seconds, bool wakeOnSensor) {
@@ -256,6 +281,7 @@ void setup() {
   NpReport r;
   r.input = INPUT_NUMBER;
   r.battery = batteryPercent();
+  noteBattery(r.battery);
   r.active = alertWaiting || active;
   r.age = alertWaiting && !active ? (uint32_t)(now - alertAt) : 0;  // an alert sent late says how long ago it was
   r.counter = ++counter;
@@ -264,13 +290,15 @@ void setup() {
     alertWaiting = false;
     lastReportedActive = r.active;
   }
-  Serial.printf("%s report %u, %s.\n", r.active ? "Alert" : "Clear", (unsigned)r.counter, confirmed ? "confirmed" : "not confirmed");
+  Serial.printf("%s report %u, %s%s.\n", r.active ? "Alert" : "Clear", (unsigned)r.counter, confirmed ? "confirmed" : "not confirmed",
+                saving ? "; saving the battery" : "");
+  if (confirmed && (firstStart || !r.active)) sendInfo();  // with each regular report, and at power-up
 
   // While the sensor is on, it cannot wake the node again, so a timer does, to keep the hub's alert going.
   if (sensorActive()) sleepFor(ACTIVE_REPEAT_S, false);
   if (alertWaiting) sleepFor(RETRY_AFTER_S, true);
   if (lastReportedActive) sleepFor(1, true);  // soon, to report it clear
-  sleepFor(REPORT_EVERY_S, true);
+  sleepFor(reportEveryS(), true);
 }
 
 void loop() {}  // never reached: each wake runs setup() and sleeps again

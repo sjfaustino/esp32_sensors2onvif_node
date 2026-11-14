@@ -16,7 +16,8 @@ pairing over the radio, sleep and wake, range and battery life wait for the firs
   pin that can wake the chip: GPIO 0 to 7 on a C6, an RTC pin on a classic ESP32.
 - Optionally the battery, through a divider into an ADC pin, so the hub can show its charge.
 
-Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, and how often it reports.
+Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, how often it reports, and
+when it saves its battery. The firmware version is the git commit it was built from, as the hub's is.
 Each kind is a profile in `include/sensors.h`, which sets its pin's active level and how long it needs to settle after
 power-up, and says how to power and mount it:
 
@@ -55,8 +56,13 @@ minutes, it sleeps until it is reset.
   which keeps the hub's alert going.
 - **No confirmation at all:** the alert is kept through sleep and sent again 30 seconds later, with how long ago it
   happened, so the hub files it as a past event.
-- **Nothing happened:** every 2 hours it reports that it is alive. Set the node's **Report this node silent after** on the
-  hub a little longer.
+- **Nothing happened:** every 2 hours it reports that it is alive.
+- **With each of those reports, and at power-up,** it tells the hub how often it reports, its sensor and its firmware
+  version. The hub's ESP-NOW page shows them, and the hub sets **Report this node silent after** from the report time
+  by itself; set it on the hub's Sensors page to choose another.
+- **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 6 hours, and the hub
+  shows it is saving its battery and waits longer before calling it silent. Alerts go as always. It stops at 30%.
+  This needs `BATTERY_PIN`.
 
 ## Tests
 
@@ -64,7 +70,7 @@ minutes, it sleeps until it is reset.
 pio test -e native                                   # the messages, against values worked out from the hub's README
 pio run -e sim                                       # the node's message code as a PC program
 pio run -e host -d ../esp32_sensors2onvif            # the hub's PC build
-python tools/hub_check.py                            # the two together: pairing, an alert and its confirmation
+python tools/hub_check.py                            # the two together: pairing, an alert, its confirmation, the info
 ```
 
 `lib/nodeproto` holds the messages. `np_x25519` and `np_sha1` are copied from the hub's `lib/sensorcam`; keep them the

@@ -21,11 +21,17 @@
 // How often the node reports with nothing to report, so the hub can tell it is alive. Set the node's "Report this node
 // silent after" on the hub a little longer than this.
 #define REPORT_EVERY_S (2 * 3600)
+// The node tells the hub this time, so the hub's "Report this node silent after" follows it unless set there.
 // While the sensor stays on, the node reports again this often, so the hub's alert goes on. Below the hub's alert time,
 // 10 seconds unless set for the sensor.
 #define ACTIVE_REPEAT_S 5
 // An alert the hub has not confirmed is kept and tried again after this long.
 #define RETRY_AFTER_S 30
+// Saving the battery: at or below SAVING_BELOW_PERCENT the node reports that it is alive SAVING_SLOWER times less often,
+// and tells the hub, until the battery is back at SAVING_UNTIL_PERCENT. Alerts are sent as always. Only with BATTERY_PIN.
+#define SAVING_BELOW_PERCENT 20
+#define SAVING_UNTIL_PERCENT 30
+#define SAVING_SLOWER 3
 // Pairing: how long the node keeps saying hello at its first start before it sleeps until it is reset.
 #define PAIRING_FOR_S 600
 

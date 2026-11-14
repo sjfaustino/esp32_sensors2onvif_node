@@ -5,7 +5,7 @@ hub's PC build (env host in the hub's project), with this script carrying the me
     pio run -e host -d ../esp32_sensors2onvif        # the hub
     python tools/hub_check.py [path to the hub's project]
 
-It pairs the node, sends an alert, and checks the hub's confirmation, the way a node on the board does."""
+It pairs the node, sends an alert, checks the hub's confirmation, the way a node on the board does, and sends its info."""
 import base64, http.client, json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -95,6 +95,12 @@ def main():
                 confirmation = hub.ask('last-sent', 'done last-sent')[len('done last-sent:'):].strip()
             check('the node accepts the hub\'s confirmation', confirmation.startswith(MAC) and node.ask(f'confirm 1 1 1 {confirmation.split()[-1]}') == 'ok', confirmation)
             check('and would not take it for another report', node.ask(f'confirm 1 1 2 {confirmation.split()[-1]}') == 'bad')
+
+            # The node's info: the hub shows it, and works out the silent time from it.
+            radio(node.ask('info 21600 1 RCWL-0516').split()[1])
+            row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
+            check('the hub takes the node\'s info', (row.get('sensor'), row.get('version'), row.get('every'), row.get('saving')) == ('RCWL-0516', 'sim', 21600, True), row)
+            check('and its silent time follows it', row.get('silentAfter') == 21600 + 5400, row)
         finally:
             hub.stop()
             node.stop()

@@ -94,11 +94,27 @@ static void report_and_confirmation() {
   TEST_ASSERT_FALSE(npConfirms(c, (int)len, MAC, key, r));
 }
 
+static void info() {
+  uint8_t key[NP_NODE_KEY_LEN], m[NP_INFO_MAX_LEN];
+  memset(key, 0x22, sizeof(key));
+  NpInfo i;
+  i.everyS = 7200;
+  i.saving = true;
+  i.sensor = "RCWL-0516";
+  i.version = "3f\na1b0";  // a line break becomes '?'
+  int len = npInfoMessage(i, MAC, key, m);
+  TEST_ASSERT_EQUAL_STRING("06201c000001095243574c2d303531360733663f613162300174d7a2d42fa1a7", hex(m, len).c_str());
+  i.sensor = "a sensor name far longer than twenty-four";
+  npInfoMessage(i, MAC, key, m);
+  TEST_ASSERT_EQUAL(NP_INFO_TEXT_MAX, m[6]);  // cut to what the hub takes
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(keys_and_fingerprint);
   RUN_TEST(hello);
   RUN_TEST(answers);
   RUN_TEST(report_and_confirmation);
+  RUN_TEST(info);
   return UNITY_END();
 }

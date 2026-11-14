@@ -69,6 +69,28 @@ void npReportMessage(const NpReport& r, const uint8_t nodeMac[6], const uint8_t 
   sign(nodeKey, nodeMac, out, 13, out + 13);
 }
 
+// Anything the hub would refuse in a text, a line break say, becomes '?', so the rest still arrives.
+static int putText(uint8_t* out, const char* text) {
+  int n = 0;
+  while (text[n] && n < NP_INFO_TEXT_MAX) {
+    char ch = text[n];
+    out[1 + n++] = ch >= 0x20 && ch <= 0x7E ? (uint8_t)ch : '?';
+  }
+  out[0] = (uint8_t)n;
+  return 1 + n;
+}
+
+int npInfoMessage(const NpInfo& info, const uint8_t nodeMac[6], const uint8_t nodeKey[NP_NODE_KEY_LEN], uint8_t out[NP_INFO_MAX_LEN]) {
+  out[0] = NP_INFO;
+  put32(out + 1, info.everyS);
+  out[5] = info.saving ? 1 : 0;
+  int len = 6;
+  len += putText(out + len, info.sensor);
+  len += putText(out + len, info.version);
+  sign(nodeKey, nodeMac, out, len, out + len);
+  return len + NP_SIGNATURE_LEN;
+}
+
 bool npConfirms(const uint8_t* d, int len, const uint8_t nodeMac[6], const uint8_t nodeKey[NP_NODE_KEY_LEN], const NpReport& r) {
   if (len != NP_CONFIRMATION_LEN) return false;
   uint8_t expected[7] = {NP_CONFIRMATION, r.input, (uint8_t)(r.active ? 1 : 0)};

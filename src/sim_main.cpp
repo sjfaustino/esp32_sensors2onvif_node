@@ -6,6 +6,7 @@
 //   answer HEX                            -> waiting CHANNEL | paired CHANNEL | bad
 //   report INPUT ACTIVE COUNTER AGE       -> report HEX            (once paired)
 //   confirm INPUT ACTIVE COUNTER HEX      -> ok | bad
+//   info EVERY SAVING SENSOR              -> info HEX              (once paired; the version is "sim")
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +72,15 @@ int main() {
       uint8_t m[NP_REPORT_LEN];
       npReportMessage(r, mac, key, m);
       printf("report %s\n", hex(m, sizeof(m)).c_str());
+    } else if (cmd == "info" && sscanf(line, "%*s %u %u %255s", &x, &y, a) == 3 && paired) {
+      NpInfo info;
+      info.everyS = x;
+      info.saving = y != 0;
+      info.sensor = a;
+      info.version = "sim";
+      uint8_t m[NP_INFO_MAX_LEN];
+      int len = npInfoMessage(info, mac, key, m);
+      printf("info %s\n", hex(m, len).c_str());
     } else if (cmd == "confirm" && sscanf(line, "%*s %u %u %u %255s", &x, &y, &z, a) == 4) {
       NpReport r;
       r.input = (uint8_t)x;
