@@ -233,6 +233,13 @@ void setup() {
     forgetHub();
     Serial.println("Forgot the hub; pairing again.");
   }
+#if SENSOR_WARMUP_S
+  // Some sensors' outputs mean nothing for a while after power-up; on later wakes the sensor has stayed powered.
+  if (firstStart) {
+    Serial.printf("Waiting %d s for the sensor to settle.\n", SENSOR_WARMUP_S);
+    while (millis() < SENSOR_WARMUP_S * 1000UL) delay(100);
+  }
+#endif
   startRadio();
   if (!pairing.paired && !pairWithHub()) {
     Serial.println("Not paired. Reset the node to try again.");

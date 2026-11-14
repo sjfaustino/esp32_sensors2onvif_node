@@ -1,11 +1,14 @@
 // What to change for each node. Everything else follows from these.
 #pragma once
 
+// The kind of sensor: one of the profiles in sensors.h, which also says how to power and mount each.
+#define SENSOR SENSOR_RCWL0516
+#include "sensors.h"  // after SENSOR, which it reads
+
 // The sensor's output, which is on while it detects something: a radar's OUT pin, or a distance sensor's interrupt.
 // It must be a pin that can wake the chip from deep sleep: GPIO 0 to 7 on an ESP32-C6; an RTC pin (such as 4, 13, 25,
 // 26, 27, 32 to 39) on a classic ESP32.
 #define SENSOR_PIN 2
-#define SENSOR_ACTIVE_HIGH 1  // 0 when the sensor pulls its pin low while it detects
 
 #define INPUT_NUMBER 1  // this sensor's input on the node, as the hub lists it
 

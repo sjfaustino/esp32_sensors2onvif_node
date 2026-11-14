@@ -16,7 +16,18 @@ pairing over the radio, sleep and wake, range and battery life wait for the firs
   pin that can wake the chip: GPIO 0 to 7 on a C6, an RTC pin on a classic ESP32.
 - Optionally the battery, through a divider into an ADC pin, so the hub can show its charge.
 
-Everything to set is in `include/config.h`: the pins, the input number, and how often it reports.
+Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, and how often it reports.
+Each kind is a profile in `include/sensors.h`, which sets its pin's active level and how long it needs to settle after
+power-up, and says how to power and mount it:
+
+| Profile | Sensor | Notes |
+|---|---|---|
+| `SENSOR_RCWL0516` | RCWL-0516 microwave radar | About 3 mA all the time: pair it with a solar panel. It can be set off by the node's own radio, so mount it 10 cm or more from the antenna and test that. Sees through thin walls. |
+| `SENSOR_HC_SR501` | HC-SR501 passive infrared | Very low current, good on a battery. Settles for a minute after power-up. Set its jumper to repeat. |
+| `SENSOR_LD2410` | LD2410 24 GHz radar | About 80 mA: mains power only. |
+| `SENSOR_GENERIC_HIGH`, `SENSOR_GENERIC_LOW` | Any sensor whose output goes high, or low, while it detects | |
+
+A sensor that needs more than an output pin, such as a laser distance sensor set up over I2C, needs its own code first.
 
 ## Building and flashing
 
