@@ -40,6 +40,9 @@ pio run -e esp32c6 -t upload      # or -e esp32dev
 pio device monitor
 ```
 
+The first time, flash it over USB. After that, `.pio/build/esp32c6/firmware.bin` (or `esp32dev`) can go on the hub's
+ESP-NOW page under **Node firmware**, and the nodes update themselves over the air.
+
 ## Pairing
 
 1. On the hub's ESP-NOW page, press **Allow new nodes to pair for 2 minutes**.
@@ -57,10 +60,12 @@ minutes, it sleeps until it is reset.
   from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the node off the wall or
   cutting the wire is an alert on the next input, 2 unless set. Pair the node after adding it, so the hub makes that
   input; name it "tamper" on the hub's Sensors page and leave it a perimeter sensor, so it alerts in every armed mode.
-- **Walk test.** For 10 minutes after power-up, the LED blinks after each alert the hub confirms: 3 times for a strong
-  signal, 2 for a fair one, 1 for a weak one, in green, yellow or red on an RGB LED. It stays on for a second when the
-  hub did not confirm. Walk past the sensor from where an intruder would come, and move the node until it is 3 blinks.
-  After that the LED stays off.
+- **Walk test.** For 10 minutes after power-up or the reset button, the LED blinks after each alert the hub confirms: 3
+  times for a strong signal, 2 for a fair one, 1 for a weak one, in green, yellow or red on an RGB LED. It stays on for a
+  second when the hub did not confirm. Walk past the sensor from where an intruder would come, and move the node until
+  it is 3 blinks. After that the LED stays off. **Start a walk test** under the node's settings on the hub's Sensors page
+  does the same for 10 minutes without touching the node, from its next alert; the hub's ESP-NOW page then also shows how
+  long each alert took to be confirmed.
 - **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
   the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
   each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test
@@ -76,10 +81,26 @@ minutes, it sleeps until it is reset.
   after twice as long each time, up to 10 minutes, so a hub that is down for a day does not empty the battery. Up to 8
   alerts are kept, each sent with how long ago it happened, oldest first, so the hub files each as a past event at its
   own time. A new alert is still sent at once.
-- **Nothing happened:** every 2 hours it reports that it is alive, for each of its inputs.
-- **With each of those reports, and at power-up,** it tells the hub how often it reports, its sensor and its firmware
-  version. The hub's ESP-NOW page shows them, and the hub sets **Report this node silent after** from the report time
-  by itself; set it on the hub's Sensors page to choose another.
+- **Nothing happened:** every 2 hours it reports that it is alive, for each of its inputs. That and the 5 seconds above
+  can be changed under the node's settings on the hub's Sensors page, without flashing it again; the node takes them with
+  the hub's next confirmation.
+- **Every report is sealed,** so someone listening cannot read which input fired, whether it is on, or the battery level.
+  They can still see that the node sent something.
+- **Its clock:** asleep, the chip keeps time on an oscillator that can be some percent off, which would make the time of
+  an alert kept for hours minutes wrong. Each confirmation carries the hub's time, and over 10 minutes or more between two
+  of them the node learns how fast its clock runs. It then scales the ages it sends and the time it sleeps between
+  regular reports by that.
+- **With each of those reports, and at power-up,** it tells the hub how often it reports, its sensor, its firmware
+  version and chip, why it last restarted and how many times it has, and how long its last alert took. The hub's ESP-NOW
+  page shows them, and the hub sets **Report this node silent after** from the report time by itself; set it on the
+  hub's Sensors page to choose another. A restart for a crash, the watchdog or a brownout is logged on the hub, as it
+  often comes before a node fails: a weak battery or a bad wire.
+- **An update is ready:** put the node's `firmware.bin` on the hub's ESP-NOW page under **Node firmware**. After a report
+  with nothing else to send, and its battery not low, the node fetches it over ESP-NOW, a minute or so for 1 MB, into the
+  chip's spare firmware slot, and restarts into it. If an input comes on meanwhile it stops at once to report it, and
+  tries again later. The new firmware is kept once a report reaches the hub; if it cannot within 3 tries, or it crashes,
+  the chip goes back to the old one, which tells the hub and does not take that file again. Three failed fetches of one
+  file also stop it trying that file.
 - **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 6 hours, and the hub
   shows it is saving its battery and waits longer before calling it silent. Alerts go as always. It stops at 30%.
   This needs `BATTERY_PIN`.
@@ -93,10 +114,12 @@ minutes, it sleeps until it is reset.
 
 ```
 pio test -e native                                   # the messages, against values worked out from the hub's README,
-                                                     # and the alert queue, retries and battery rules
+                                                     # and the alert queue, retries, battery and clock rules
 pio run -e sim                                       # the node's message code as a PC program
 pio run -e host -d ../esp32_sensors2onvif            # the hub's PC build
-python tools/hub_check.py                            # the two together: pairing, an alert, its confirmation, the info
+pio run -e esp32c6                                   # optional: hub_check fetches this firmware through the hub
+python tools/hub_check.py                            # the two together: pairing, a sealed alert, its confirmation and
+                                                     # what comes with it, the info, and an update
 ```
 
 `lib/nodeproto` holds the messages, and in `node_rules.h` the decisions that need no hardware. `np_x25519` and `np_sha1` are copied from the hub's `lib/sensorcam`; keep them the

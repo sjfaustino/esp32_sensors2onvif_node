@@ -4,9 +4,11 @@
 //   hello INPUTS                          -> hello HEX
 //   fingerprint                           -> fingerprint 1ABE-D096-357D
 //   answer HEX                            -> waiting CHANNEL | paired CHANNEL | bad
-//   report INPUT ACTIVE COUNTER AGE       -> report HEX            (once paired)
-//   confirm INPUT ACTIVE COUNTER HEX      -> ok | bad
-//   info EVERY SAVING SENSOR              -> info HEX              (once paired; the version is "sim")
+//   report INPUT ACTIVE COUNTER AGE       -> report HEX            (once paired; sealed, as the board sends it)
+//   confirm INPUT ACTIVE COUNTER HEX      -> ok TIME EVERY REPEAT WALKUNTIL UPDATE | bad
+//   info EVERY SAVING SENSOR VERSION      -> info HEX              (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts)
+//   ask IMAGE OFFSET                      -> ask HEX               (a firmware part; OFFSET 4294967295 to describe)
+//   part HEX                              -> part IMAGE SIZE OFFSET DATAHEX | bad
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,13 +37,14 @@ int main() {
   memset(priv, 0x11, sizeof(priv));  // a fixed key, so a run can be repeated
   npX25519Public(pub, priv);
   bool paired = false;
-  char line[512];
+  uint32_t number = 1000;  // for the sealed info
+  char line[1024];
   while (fgets(line, sizeof(line), stdin)) {
-    char word[16] = "", a[256] = "";
+    char word[16] = "", a[600] = "", b[64] = "";
     unsigned x = 0, y = 0, z = 0, w = 0;
     sscanf(line, "%15s", word);
     std::string cmd = word;
-    if (cmd == "mac" && sscanf(line, "%*s %255s", a) == 1) {
+    if (cmd == "mac" && sscanf(line, "%*s %599s", a) == 1) {
       size_t n;
       printf(parseHex(a, mac, 6, n) && n == 6 ? "ok\n" : "bad\n");
     } else if (cmd == "fingerprint") {
@@ -50,7 +53,7 @@ int main() {
       uint8_t h[NP_HELLO_LEN];
       npHello((uint8_t)x, pub, h);
       printf("hello %s\n", hex(h, sizeof(h)).c_str());
-    } else if (cmd == "answer" && sscanf(line, "%*s %255s", a) == 1) {
+    } else if (cmd == "answer" && sscanf(line, "%*s %599s", a) == 1) {
       uint8_t d[128], k[NP_NODE_KEY_LEN];
       size_t n;
       NpAnswer answer;
@@ -69,26 +72,46 @@ int main() {
       r.active = y != 0;
       r.counter = z;
       r.age = w;
-      uint8_t m[NP_REPORT_LEN];
-      npReportMessage(r, mac, key, m);
-      printf("report %s\n", hex(m, sizeof(m)).c_str());
-    } else if (cmd == "info" && sscanf(line, "%*s %u %u %255s", &x, &y, a) == 3 && paired) {
+      uint8_t m[NP_SEALED_MAX_LEN];
+      int len = npSealedReport(r, mac, key, r.counter, m);
+      printf("report %s\n", hex(m, len).c_str());
+    } else if (cmd == "info" && sscanf(line, "%*s %u %u %599s %63s", &x, &y, a, b) == 4 && paired) {
       NpInfo info;
       info.everyS = x;
       info.saving = y != 0;
+      info.restart = NP_RESTART_BROWNOUT;
+      info.restarts = 2;
+      info.responseMs = 150;
+      info.chip = 13;
       info.sensor = a;
-      info.version = "sim";
-      uint8_t m[NP_INFO_MAX_LEN];
-      int len = npInfoMessage(info, mac, key, m);
+      info.version = b;
+      uint8_t m[NP_SEALED_MAX_LEN];
+      int len = npSealedInfo(info, mac, key, number++, m);
       printf("info %s\n", hex(m, len).c_str());
-    } else if (cmd == "confirm" && sscanf(line, "%*s %u %u %u %255s", &x, &y, &z, a) == 4) {
+    } else if (cmd == "confirm" && sscanf(line, "%*s %u %u %u %599s", &x, &y, &z, a) == 4) {
       NpReport r;
       r.input = (uint8_t)x;
       r.active = y != 0;
       r.counter = z;
       uint8_t d[64];
       size_t n;
-      printf(parseHex(a, d, sizeof(d), n) && npConfirms(d, (int)n, mac, key, r) ? "ok\n" : "bad\n");
+      NpFromHub h;
+      if (parseHex(a, d, sizeof(d), n) && npConfirms(d, (int)n, mac, key, r, &h))
+        printf("ok %u %u %u %u %u\n", (unsigned)h.hubTime, (unsigned)h.everyS, (unsigned)h.repeatS, (unsigned)h.walkUntil, h.update ? 1u : 0u);
+      else
+        printf("bad\n");
+    } else if (cmd == "ask" && sscanf(line, "%*s %u %u", &x, &y) == 2) {
+      uint8_t m[NP_FIRMWARE_ASK_LEN];
+      npFirmwareAsk(x, y, mac, key, m);
+      printf("ask %s\n", hex(m, sizeof(m)).c_str());
+    } else if (cmd == "part" && sscanf(line, "%*s %599s", a) == 1) {
+      uint8_t d[300];
+      size_t n;
+      NpPart p;
+      if (parseHex(a, d, sizeof(d), n) && npReadPart(d, (int)n, mac, key, p))
+        printf("part %u %u %u %s\n", (unsigned)p.image, (unsigned)p.size, (unsigned)p.offset, hex(p.data, p.len).c_str());
+      else
+        printf("bad\n");
     } else {
       printf("unknown\n");
     }

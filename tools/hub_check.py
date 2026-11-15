@@ -5,13 +5,16 @@ hub's PC build (env host in the hub's project), with this script carrying the me
     pio run -e host -d ../esp32_sensors2onvif        # the hub
     python tools/hub_check.py [path to the hub's project]
 
-It pairs the node, sends an alert, checks the hub's confirmation, the way a node on the board does, and sends its info."""
+It pairs the node, sends a sealed alert, checks the hub's confirmation and what comes with it, the way a node on the
+board does, sends its info, and fetches this project's own C6 firmware through the hub, as an update would. Build the
+esp32c6 environment first for that last part; without it, that part is skipped."""
 import base64, http.client, json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HUB_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'esp32_sensors2onvif')
 HUB_EXE = os.path.join(HUB_DIR, '.pio', 'build', 'host', 'program.exe' if os.name == 'nt' else 'program')
 SIM_EXE = os.path.join(HERE, '.pio', 'build', 'sim', 'program.exe' if os.name == 'nt' else 'program')
+C6_FIRMWARE = os.path.join(HERE, '.pio', 'build', 'esp32c6', 'firmware.bin')
 PASSWORD, WEB = 'test-pass', 18080
 MAC, FOLDER = '020000000055', '02-00-00-00-00-55'
 failures = []
@@ -93,14 +96,74 @@ def main():
                     break
                 time.sleep(0.05)
                 confirmation = hub.ask('last-sent', 'done last-sent')[len('done last-sent:'):].strip()
-            check('the node accepts the hub\'s confirmation', confirmation.startswith(MAC) and node.ask(f'confirm 1 1 1 {confirmation.split()[-1]}') == 'ok', confirmation)
+            read = node.ask(f'confirm 1 1 1 {confirmation.split()[-1]}').split()
+            check('the node accepts the hub\'s sealed confirmation', confirmation.startswith(MAC) and read[0] == 'ok', confirmation)
             check('and would not take it for another report', node.ask(f'confirm 1 1 2 {confirmation.split()[-1]}') == 'bad')
+            check('with it comes the hub\'s time, for the node\'s clock', len(read) == 6 and abs(int(read[1]) - time.time()) < 5, read)
+            row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
+            check('the hub shows the report was sealed', row.get('sealed') is True, row)
+
+            def alert(counter):
+                hub.ask('end-alerts', 'done end-alerts')
+                confirmed = radio(node.ask(f'report 1 1 {counter} 0').split()[1])
+                for _ in range(50):
+                    if confirmed:
+                        break
+                    time.sleep(0.05)
+                    confirmed = hub.ask('last-sent', 'done last-sent')[len('done last-sent:'):].strip()
+                return node.ask(f'confirm 1 1 {counter} {confirmed.split()[-1] if confirmed else "00"}').split()
+
+            # Settings made on the hub, and a walk test started there, reach the node with its next confirmation.
+            api('POST', f'/api/node-settings?path={FOLDER}', 'every=3600&repeat=4')
+            api('POST', f'/api/walk-test?path={FOLDER}', 'go=1')
+            read = alert(2)
+            check('settings made on the hub reach the node', read[:1] == ['ok'] and read[2:4] == ['3600', '4'], read)
+            check('and so does a walk test', read[:1] == ['ok'] and 590 <= int(read[4]) - int(read[1]) <= 600, read)
 
             # The node's info: the hub shows it, and works out the silent time from it.
-            radio(node.ask('info 21600 1 RCWL-0516').split()[1])
+            radio(node.ask('info 21600 1 RCWL-0516 sim').split()[1])
             row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
-            check('the hub takes the node\'s info', (row.get('sensor'), row.get('version'), row.get('every'), row.get('saving')) == ('RCWL-0516', 'sim', 21600, True), row)
+            check('the hub takes the node\'s sealed info', (row.get('sensor'), row.get('version'), row.get('every'), row.get('saving')) == ('RCWL-0516', 'sim', 21600, True), row)
             check('and its silent time follows it', row.get('silentAfter') == 21600 + 5400, row)
+            check('with why it restarted, how often, its chip and how long the last alert took',
+                  (row.get('restart'), row.get('restarts'), row.get('chip'), row.get('responseMs')) == ('brownout', 2, 'ESP32-C6', 150), row)
+
+            # An update: this project's own C6 firmware, put on the hub, fetched by the node part by part.
+            if not os.path.exists(C6_FIRMWARE):
+                print('SKIP the update: build the esp32c6 environment first')
+            else:
+                image = open(C6_FIRMWARE, 'rb').read()
+                code, reply = api('PUT', '/api/node-firmware', image)
+                version = json.loads(reply).get('version', '') if code == 200 else ''
+                check('the hub takes this project\'s firmware for the C6 and finds its version', code == 200 and json.loads(reply).get('chip') == 'ESP32-C6' and version, reply)
+                radio(node.ask('info 7200 0 RCWL-0516 sim').split()[1])  # no longer saving its battery
+                read = alert(3)
+                check('a node on another version is told an update is ready', read[:1] == ['ok'] and read[5] == '1', read)
+
+                def ask(number, offset):
+                    hub.ask('all-sent', 'done all-sent')
+                    hub.ask(f'radio-raw {MAC} {node.ask(f"ask {number} {offset}").split()[1]}', 'done radio-raw')
+                    sent = hub.ask('all-sent', 'done all-sent')[len('done all-sent:'):].strip()
+                    parts = []
+                    for message in sent.split(';') if sent else []:
+                        got = node.ask('part ' + message.split()[1]).split()
+                        if got[0] == 'part':
+                            parts.append((int(got[1]), int(got[2]), int(got[3]), bytes.fromhex(got[4]) if len(got) > 4 else b''))
+                    return parts
+
+                described = ask(0, 4294967295)
+                check('asked, the hub describes the update with the version it found', len(described) == 1 and described[0][3].decode() == version
+                      and described[0][1] == len(image), described[:1])
+                number, fetched, started = described[0][0] if described else 0, b'', time.time()
+                while len(fetched) < len(image):
+                    parts = ask(number, len(fetched))
+                    if not parts:
+                        break
+                    for n, size, offset, data in parts:
+                        if offset == len(fetched):
+                            fetched += data
+                check(f'the node fetches all {len(image)} bytes, each part signed for it', fetched == image, (len(fetched), len(image)))
+                print(f'     ({len(image) // 800 + 1} asks, {time.time() - started:.1f} s through the PC build)')
         finally:
             hub.stop()
             node.stop()

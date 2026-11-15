@@ -2,6 +2,7 @@
 // between tries, and when to save or stop for the battery.
 #pragma once
 #include <stdint.h>
+#include <math.h>
 #include <time.h>
 
 // An alert the hub has not confirmed yet. Its report number stays the same through retries, so the hub sees a resend.
@@ -42,3 +43,43 @@ inline bool npSaving(bool saving, uint8_t percent, uint8_t below, uint8_t until)
   if (percent >= until) return false;
   return saving;
 }
+
+// How fast the node's clock runs against the hub's. Asleep, the chip keeps time on its own oscillator, which can be some
+// percent off: an alert kept for hours would then reach the hub with an age minutes wrong. Each confirmation carries the
+// hub's time; over at least NP_CLOCK_MEASURE_S between two of them, the node learns its rate, and scales its ages and
+// sleeps by it. Its own clock is never set, so times it keeps stay comparable. Lives in memory kept through deep sleep,
+// which starts at zero: not synced, rate unknown.
+const int64_t NP_CLOCK_MEASURE_S = 600;
+struct NpClock {
+  int64_t nodeAt;  // the node's clock at the last measuring point
+  int64_t hubAt;   // and the hub's then
+  double rate;     // hub seconds per node second; 0 until measured
+  bool synced;
+
+  double r() const { return rate > 0 ? rate : 1.0; }
+  // The hub's time now, as best known; 0 before the hub has said.
+  int64_t hubNow(int64_t node) const { return synced ? hubAt + (int64_t)llround((double)(node - nodeAt) * r()) : 0; }
+  // Seconds on the node's clock, as the hub would count them.
+  uint32_t real(int64_t nodeSeconds) const { return nodeSeconds <= 0 ? 0 : (uint32_t)((double)nodeSeconds * r() + 0.5); }
+  // How long on the node's clock lasts realSeconds on the hub's.
+  int64_t nodeSeconds(uint32_t realSeconds) const { return (int64_t)((double)realSeconds / r() + 0.5); }
+
+  void sync(int64_t node, int64_t hub) {
+    if (hub <= 0) return;
+    int64_t elapsed = node - nodeAt;
+    int64_t off = hubNow(node) - hub;
+    // Further off than any rate it could have: the first, or the hub's clock was changed. Start measuring again.
+    int64_t most = 120 + (elapsed > 0 ? elapsed / 4 : 0);
+    if (!synced || elapsed < 0 || off > most || off < -most) {
+      nodeAt = node;
+      hubAt = hub;
+      synced = true;
+      return;
+    }
+    if (elapsed < NP_CLOCK_MEASURE_S) return;  // too short to measure well: a second in 10 minutes is 0.17%
+    double measured = (double)(hub - hubAt) / (double)elapsed;
+    if (measured > 0.8 && measured < 1.25) rate = rate > 0 ? (rate + measured) / 2 : measured;
+    nodeAt = node;
+    hubAt = hub;
+  }
+};
