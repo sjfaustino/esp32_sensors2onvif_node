@@ -1,12 +1,14 @@
-// The expected values were worked out in Python, with the cryptography library, from the hub's README alone: the hub's
-// private key is the one its PC build uses, the node's is 32 bytes of 0x11, its MAC address 02:00:00:00:00:55.
+// The messages, against values worked out in Python, with the cryptography library, from the hub's README alone: the
+// hub's private key is the one its PC build uses, the node's is 32 bytes of 0x11, its MAC address 02:00:00:00:00:55.
+// Then the rules, and whole wakes on a pretend board.
 #include <unity.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
-#include "node_proto.h"
+#include <vector>
 #include "node_rules.h"
-#include "np_sha1.h"
+#include "node_wake.h"
+#include "s2o_messages.h"
 
 static const uint8_t MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x55};
 
@@ -31,167 +33,165 @@ static size_t bytes(const char* text, uint8_t* out) {
 }
 
 struct Node {
-  uint8_t priv[NP_KEY_LEN], pub[NP_KEY_LEN];
+  uint8_t priv[S2O_X25519_LEN], pub[S2O_X25519_LEN];
   Node() {
     memset(priv, 0x11, sizeof(priv));
-    npX25519Public(pub, priv);
+    s2oX25519Public(pub, priv);
   }
 };
 
 void setUp() {}
 void tearDown() {}
 
+// ---- the messages ----
+
 static void keys_and_fingerprint() {
   Node n;
-  TEST_ASSERT_EQUAL_STRING("7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13", hex(n.pub, NP_KEY_LEN).c_str());
-  TEST_ASSERT_EQUAL_STRING("1ABE-D096-357D", npFingerprint(n.pub).c_str());
+  TEST_ASSERT_EQUAL_STRING("7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13", hex(n.pub, S2O_X25519_LEN).c_str());
+  char f[15];
+  s2oFingerprint(n.pub, f);
+  TEST_ASSERT_EQUAL_STRING("1ABE-D096-357D", f);
 }
 
 static void hello() {
   Node n;
-  uint8_t h[NP_HELLO_LEN];
-  npHello(1, n.pub, h);
+  uint8_t h[S2O_HELLO_LEN];
+  s2oHello(1, n.pub, h);
   TEST_ASSERT_EQUAL_STRING("04017b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13", hex(h, sizeof(h)).c_str());
 }
 
 static void answers() {
   Node n;
-  uint8_t a[64], key[NP_NODE_KEY_LEN];
-  NpAnswer answer;
+  uint8_t a[64], key[S2O_NODE_KEY_LEN], hubPublic[S2O_X25519_LEN], state = 9, channel = 0;
   size_t len = bytes("050006e3712d851a0e5d79b831c5e34ab22b41a198171de209b8b8faca23a11c6248590000000000000000", a);
-  TEST_ASSERT_TRUE(npReadAnswer(a, (int)len, MAC, n.priv, n.pub, answer, key));
-  TEST_ASSERT_EQUAL(0, answer.state);  // waiting for approval
-  TEST_ASSERT_EQUAL(6, answer.channel);
+  TEST_ASSERT_TRUE(s2oReadAnswer(a, (int)len, state, channel, hubPublic));
+  TEST_ASSERT_EQUAL(S2O_WAITING, state);
+  TEST_ASSERT_EQUAL(6, channel);
   len = bytes("050106e3712d851a0e5d79b831c5e34ab22b41a198171de209b8b8faca23a11c6248595ec5a71297368119", a);
-  TEST_ASSERT_TRUE(npReadAnswer(a, (int)len, MAC, n.priv, n.pub, answer, key));
-  TEST_ASSERT_EQUAL(1, answer.state);
-  TEST_ASSERT_EQUAL_STRING("e3712d851a0e5d79b831c5e34ab22b41a198171de209b8b8faca23a11c624859", hex(answer.hubPublic, NP_KEY_LEN).c_str());
-  TEST_ASSERT_EQUAL_STRING("88f21f0c93e2f07a7bf6d9d98db1c593e73ae3f7", hex(key, NP_NODE_KEY_LEN).c_str());
+  TEST_ASSERT_TRUE(s2oReadAnswer(a, (int)len, state, channel, hubPublic));
+  TEST_ASSERT_EQUAL(S2O_PAIRED, state);
+  TEST_ASSERT_EQUAL_STRING("e3712d851a0e5d79b831c5e34ab22b41a198171de209b8b8faca23a11c624859", hex(hubPublic, S2O_X25519_LEN).c_str());
+  TEST_ASSERT_TRUE(s2oNodeKey(n.priv, hubPublic, hubPublic, n.pub, key));
+  TEST_ASSERT_EQUAL_STRING("88f21f0c93e2f07a7bf6d9d98db1c593e73ae3f7", hex(key, S2O_NODE_KEY_LEN).c_str());
+  TEST_ASSERT_TRUE(s2oSignatureOk({key, sizeof(key)}, MAC, a, (int)len));
   a[len - 1] ^= 1;  // a signature that is not the hub's
-  TEST_ASSERT_FALSE(npReadAnswer(a, (int)len, MAC, n.priv, n.pub, answer, key));
+  TEST_ASSERT_FALSE(s2oSignatureOk({key, sizeof(key)}, MAC, a, (int)len));
   a[len - 1] ^= 1;
   const uint8_t other[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x56};  // meant for another node
-  TEST_ASSERT_FALSE(npReadAnswer(a, (int)len, other, n.priv, n.pub, answer, key));
-  TEST_ASSERT_FALSE(npReadAnswer(a, (int)len - 1, MAC, n.priv, n.pub, answer, key));
+  TEST_ASSERT_FALSE(s2oSignatureOk({key, sizeof(key)}, other, a, (int)len));
+  TEST_ASSERT_FALSE(s2oReadAnswer(a, (int)len - 1, state, channel, hubPublic));
 }
 
 static void report_and_confirmation_with_what_the_hub_sends() {
-  uint8_t key[NP_NODE_KEY_LEN];
+  uint8_t key[S2O_NODE_KEY_LEN];
   bytes("88f21f0c93e2f07a7bf6d9d98db1c593e73ae3f7", key);
-  NpReport r;
+  S2oReport r;
   r.input = 1;
   r.active = true;
   r.battery = 80;
   r.counter = 7;
-  uint8_t m[NP_REPORT_LEN];
-  npReportMessage(r, MAC, key, m);
-  TEST_ASSERT_EQUAL_STRING("02010150070000000000000000474c28e93d571675", hex(m, sizeof(m)).c_str());
-  // The hub's time, a report time of an hour and a repeat of 4 s set on the hub, a walk test, and an update ready.
-  uint8_t k22[NP_NODE_KEY_LEN], c[64];
+  r.fresh = 0xA1B2C3D4;  // the number from the hub's last confirmation
+  uint8_t m[S2O_REPORT_MAX];
+  int len = s2oAddSignature({key, sizeof(key)}, MAC, m, s2oReportBody(r, m));
+  TEST_ASSERT_EQUAL_STRING("020101500700000000000000d4c3b2a10009e716dc97aa7751", hex(m, len).c_str());
+  // The hub's time, a report time of an hour and a repeat of 4 s set on the hub, a walk test, an update ready, a request
+  // for proof, and the next number.
+  uint8_t k22[S2O_NODE_KEY_LEN], c[64], body[S2O_CONFIRMATION_BODY];
   memset(k22, 0x22, sizeof(k22));
-  size_t len = bytes("0301010700000000d2496b100e0000040058d4496b01162d363e2328c63e", c);
-  NpFromHub hub;
-  TEST_ASSERT_TRUE(npConfirms(c, (int)len, MAC, k22, r, &hub));
+  const S2oKey key22 = {k22, sizeof(k22)};
+  r.fresh = 0;
+  len = (int)bytes("0301010700000000d2496b100e0000040058d4496b030100ed5e1d54e9daea4bab9f", c);
+  S2oForNode hub;
+  TEST_ASSERT_TRUE(s2oSignatureOk(key22, MAC, c, len) && s2oReadConfirmation(c, S2O_CONFIRMATION_BODY, r, hub));
   TEST_ASSERT_EQUAL(1800000000u, hub.hubTime);
   TEST_ASSERT_EQUAL(3600, hub.everyS);
   TEST_ASSERT_EQUAL(4, hub.repeatS);
   TEST_ASSERT_EQUAL(1800000600u, hub.walkUntil);
   TEST_ASSERT_TRUE(hub.update);
-  NpReport other = r;
+  TEST_ASSERT_TRUE(hub.prove);
+  TEST_ASSERT_EQUAL_HEX32(0x5EED0001, hub.fresh);
+  S2oReport other = r;
   other.counter = 8;  // a confirmation of another report
-  TEST_ASSERT_FALSE(npConfirms(c, (int)len, MAC, k22, other));
+  TEST_ASSERT_FALSE(s2oReadConfirmation(c, S2O_CONFIRMATION_BODY, other, hub));
   c[len - 1] ^= 1;
-  TEST_ASSERT_FALSE(npConfirms(c, (int)len, MAC, k22, r));
+  TEST_ASSERT_FALSE(s2oSignatureOk(key22, MAC, c, len));
   // The same, sealed by the hub, as it answers a sealed report.
-  len = bytes("070700a15e791f9dcc4d314124efe7352aa91029b54828a3d64568fd11226363511686", c);
-  NpFromHub sealed;
-  TEST_ASSERT_TRUE(npConfirms(c, (int)len, MAC, k22, r, &sealed));
+  len = (int)bytes("070700a15e791f9dcc4d314124efe7352aa91029b54828a3d6456a2df02b24ad5328da7b90069c", c);
+  int n = s2oOpen(key22, MAC, c, len, true, body, sizeof(body));
+  S2oForNode sealed;
+  TEST_ASSERT_EQUAL(S2O_CONFIRMATION_BODY, n);
+  TEST_ASSERT_TRUE(s2oReadConfirmation(body, n, r, sealed));
   TEST_ASSERT_EQUAL(1800000600u, sealed.walkUntil);
   c[8] ^= 1;
-  TEST_ASSERT_FALSE(npConfirms(c, (int)len, MAC, k22, r));
+  TEST_ASSERT_EQUAL(-1, s2oOpen(key22, MAC, c, len, true, body, sizeof(body)));
 }
 
-static void sealed_messages() {
-  uint8_t key[NP_NODE_KEY_LEN], m[NP_SEALED_MAX_LEN];
+static void info() {
+  uint8_t key[S2O_NODE_KEY_LEN], m[S2O_INFO_MAX];
   memset(key, 0x22, sizeof(key));
-  NpReport r;
-  r.input = 1;
-  r.active = true;
-  r.battery = 80;
-  r.counter = 7;
-  int len = npSealedReport(r, MAC, key, 0x11223344, m);
-  TEST_ASSERT_EQUAL_STRING("0744332211bd9133a3e584d49750a42c9ee743e4fe676106846d", hex(m, len).c_str());  // as the hub's own test
-  NpInfo i;
+  S2oInfo i;
   i.everyS = 7200;
   i.saving = true;
-  i.restart = NP_RESTART_BROWNOUT;
+  i.restart = S2O_RESTART_BROWNOUT;
   i.restarts = 3;
   i.responseMs = 180;
   i.chip = 13;
   i.refused = 5;
-  i.sensor = "RCWL-0516";
-  i.version = "3f\na1b0";
-  len = npSealedInfo(i, MAC, key, 9, m);
+  s2oSetText(i.sensor, "RCWL-0516");
+  s2oSetText(i.version, "3f\na1b0");  // a line break becomes '?'
+  int len = s2oAddSignature({key, sizeof(key)}, MAC, m, s2oInfoBody(i, m));
+  TEST_ASSERT_EQUAL_STRING("06201c000001060300b4000d0005000000095243574c2d303531360733663f61316230ec03bd2b05d9735a", hex(m, len).c_str());
+  S2oInfo back;
+  TEST_ASSERT_TRUE(s2oReadInfo(m, len - S2O_SIG_LEN, back));
+  TEST_ASSERT_EQUAL_STRING("3f?a1b0", back.version);
+  s2oSetText(i.sensor, "a sensor name far longer than twenty-four");
+  s2oInfoBody(i, m);
+  TEST_ASSERT_EQUAL(S2O_TEXT_MAX, m[S2O_INFO_HEAD]);  // cut to what the hub takes
+}
+
+static void sealed_messages() {
+  uint8_t key[S2O_NODE_KEY_LEN], body[S2O_INFO_MAX], m[S2O_SEALED_EXTRA + S2O_INFO_MAX];
+  memset(key, 0x22, sizeof(key));
+  S2oReport r;
+  r.input = 1;
+  r.active = true;
+  r.battery = 80;
+  r.counter = 7;
+  int len = s2oSeal({key, sizeof(key)}, MAC, 0x11223344, body, s2oReportBody(r, body), false, m);
+  TEST_ASSERT_EQUAL_STRING("0744332211bd9133a3e584d49750a42c9ee767185a68f21fe3b7906fbb0b", hex(m, len).c_str());  // as the hub's own test
+  S2oInfo i;
+  i.everyS = 7200;
+  i.saving = true;
+  i.restart = S2O_RESTART_BROWNOUT;
+  i.restarts = 3;
+  i.responseMs = 180;
+  i.chip = 13;
+  i.refused = 5;
+  s2oSetText(i.sensor, "RCWL-0516");
+  s2oSetText(i.version, "3f\na1b0");
+  len = s2oSeal({key, sizeof(key)}, MAC, 9, body, s2oInfoBody(i, body), false, m);
   TEST_ASSERT_EQUAL_STRING("0709000000e048190970740ba491dee93283007364bc4cc75cf51c1ff7ff21bb06a63fcf598ab11bde374e6b796cf1a6", hex(m, len).c_str());
 }
 
 static void firmware_parts() {
-  uint8_t key[NP_NODE_KEY_LEN], ask[NP_FIRMWARE_ASK_LEN];
+  uint8_t key[S2O_NODE_KEY_LEN], ask[S2O_ASK_LEN], part[S2O_PART_LEN_MAX], data[2] = {0xAB, 0xCD};
   memset(key, 0x22, sizeof(key));
-  npFirmwareAsk(9, 400, MAC, key, ask);
+  const S2oKey k = {key, sizeof(key)};
+  s2oAsk(k, MAC, 9, 400, ask);
   TEST_ASSERT_EQUAL_STRING("080900000090010000", hex(ask, 9).c_str());
-  // A part as the hub makes it: signed over the node's MAC address like everything else for the node.
-  uint8_t part[64] = {NP_FIRMWARE_PART, 9, 0, 0, 0, 0xE8, 3, 0, 0, 0x90, 1, 0, 0, 0xAB, 0xCD};
-  uint8_t full[20];
-  npHmacSha1(key, NP_NODE_KEY_LEN, MAC, 6, part, 15, full);
-  memcpy(part + 15, full, NP_SIGNATURE_LEN);
-  NpPart p;
-  TEST_ASSERT_TRUE(npReadPart(part, 23, MAC, key, p));
+  int len = s2oPart(k, MAC, 9, 1000, 400, data, sizeof(data), part);
+  S2oPart p;
+  TEST_ASSERT_TRUE(s2oReadPart(part, len, p) && s2oSignatureOk(k, MAC, part, len));
   TEST_ASSERT_EQUAL(9, p.image);
   TEST_ASSERT_EQUAL(1000, p.size);
   TEST_ASSERT_EQUAL(400, p.offset);
   TEST_ASSERT_EQUAL(2, p.len);
   TEST_ASSERT_EQUAL_HEX8(0xCD, p.data[1]);
   part[14] ^= 1;
-  TEST_ASSERT_FALSE(npReadPart(part, 23, MAC, key, p));
+  TEST_ASSERT_FALSE(s2oSignatureOk(k, MAC, part, len));
 }
 
-static void the_clock_learns_its_rate() {
-  NpClock c = {};
-  TEST_ASSERT_EQUAL(0, (int)c.hubNow(100));  // the hub has not said yet
-  TEST_ASSERT_EQUAL(3600, c.real(3600));      // and the rate is taken as right
-  c.sync(1000, 1800000000);
-  c.sync(1300, 1800000300);  // too soon to measure
-  TEST_ASSERT_EQUAL(0, (int)(c.rate * 1000));
-  c.sync(1000 + 7200, 1800000000 + 7560);  // the node's clock runs 5% slow
-  TEST_ASSERT_EQUAL(1050, (int)(c.rate * 1000 + 0.5));
-  TEST_ASSERT_EQUAL(3780, c.real(3600));  // an alert an hour old by the node's clock is 63 minutes old
-  TEST_ASSERT_EQUAL(6857, (int)c.nodeSeconds(7200));  // and two hours by the hub's are fewer seconds on the node's
-  TEST_ASSERT_EQUAL(1800007560 + 1050, (int)c.hubNow(1000 + 7200 + 1000));
-  c.sync(9000, 1900000000);  // the hub's clock was set anew: start measuring again, keeping the rate
-  TEST_ASSERT_EQUAL(1900000000, (int)c.hubNow(9000));
-  TEST_ASSERT_EQUAL(1050, (int)(c.rate * 1000 + 0.5));
-}
-
-static void info() {
-  uint8_t key[NP_NODE_KEY_LEN], m[NP_INFO_MAX_LEN];
-  memset(key, 0x22, sizeof(key));
-  NpInfo i;
-  i.everyS = 7200;
-  i.saving = true;
-  i.sensor = "RCWL-0516";
-  i.version = "3f\na1b0";  // a line break becomes '?'
-  i.restart = NP_RESTART_BROWNOUT;
-  i.restarts = 3;
-  i.responseMs = 180;
-  i.chip = 13;
-  i.refused = 5;
-  int len = npInfoMessage(i, MAC, key, m);
-  TEST_ASSERT_EQUAL_STRING("06201c000001060300b4000d0005000000095243574c2d303531360733663f61316230ec03bd2b05d9735a", hex(m, len).c_str());
-  i.sensor = "a sensor name far longer than twenty-four";
-  npInfoMessage(i, MAC, key, m);
-  TEST_ASSERT_EQUAL(NP_INFO_TEXT_MAX, m[NP_INFO_HEAD]);  // cut to what the hub takes
-}
+// ---- the rules ----
 
 static void alert_queue_keeps_each_alert_in_order() {
   NpQueue<3> q = {};
@@ -226,17 +226,222 @@ static void retries_back_off_to_a_limit() {
 static void saving_has_a_gap() {
   TEST_ASSERT_FALSE(npSaving(false, 25, 20, 30));
   TEST_ASSERT_TRUE(npSaving(false, 20, 20, 30));
-  TEST_ASSERT_TRUE(npSaving(true, 25, 20, 30));   // between the two: as it was
+  TEST_ASSERT_TRUE(npSaving(true, 25, 20, 30));  // between the two: as it was
   TEST_ASSERT_FALSE(npSaving(true, 30, 20, 30));
   TEST_ASSERT_TRUE(npSaving(true, 0xFF, 20, 30));  // unknown: as it was
   TEST_ASSERT_FALSE(npSaving(false, 0xFF, 20, 30));
 }
 
+static void the_clock_learns_its_rate() {
+  NpClock c = {};
+  TEST_ASSERT_EQUAL(0, (int)c.hubNow(100));  // the hub has not said yet
+  TEST_ASSERT_EQUAL(3600, c.real(3600));      // and the rate is taken as right
+  c.sync(1000, 1800000000);
+  c.sync(1300, 1800000300);  // too soon to measure
+  TEST_ASSERT_EQUAL(0, (int)(c.rate * 1000));
+  c.sync(1000 + 7200, 1800000000 + 7560);  // the node's clock runs 5% slow
+  TEST_ASSERT_EQUAL(1050, (int)(c.rate * 1000 + 0.5));
+  TEST_ASSERT_EQUAL(3780, c.real(3600));  // an alert an hour old by the node's clock is 63 minutes old
+  TEST_ASSERT_EQUAL(6857, (int)c.nodeSeconds(7200));  // and two hours by the hub's are fewer seconds on the node's
+  TEST_ASSERT_EQUAL(1800007560 + 1050, (int)c.hubNow(1000 + 7200 + 1000));
+  c.sync(9000, 1900000000);  // the hub's clock was set anew: start measuring again, keeping the rate
+  TEST_ASSERT_EQUAL(1900000000, (int)c.hubNow(9000));
+  TEST_ASSERT_EQUAL(1050, (int)(c.rate * 1000 + 0.5));
+}
+
+// ---- whole wakes, on a pretend board with a pretend hub ----
+
+struct FakeBoard : NwBoard {
+  bool inputs[NW_MAX_INPUTS] = {false};
+  int64_t clock = 1000;
+  bool hubThere = true;
+  S2oForNode answer;            // what the hub sends with each confirmation; fresh goes up by one each time
+  bool proveOnce = false;       // the next confirmation asks for proof
+  std::vector<S2oReport> sent;  // every report the hub confirmed
+  int tries = 0, infos = 0, signals = 0, updates = 0, kept = 0, undone = 0;
+  bool testing = false;
+  bool inputOn(int i) override { return inputs[i]; }
+  int64_t now() override { return clock; }
+  uint32_t millis() override { return 180; }
+  bool send(const S2oReport& r, S2oForNode& out) override {
+    tries++;
+    if (!hubThere) return false;
+    sent.push_back(r);
+    answer.fresh++;
+    out = answer;
+    out.prove = proveOnce;
+    proveOnce = false;
+    return true;
+  }
+  void sendInfo(const S2oInfo&) override { infos++; }
+  void showSignal(bool) override { signals++; }
+  bool underTest() override { return testing; }
+  void keepFirmware() override {
+    kept++;
+    testing = false;
+  }
+  void undoFirmware() override { undone++; }
+  void updateFirmware(NwKept&) override { updates++; }
+};
+
+struct Wake {
+  NwConfig config;
+  NwKept k = {};
+  FakeBoard b;
+  Wake() { b.answer.fresh = 100; }
+  NwSleep run(bool first = false, int mv = -1) { return nwWake(k, config, b, first, mv); }
+};
+
+static void an_alert_goes_out_at_once_and_echoes_the_hubs_number() {
+  Wake w;
+  w.b.inputs[0] = true;
+  NwSleep s = w.run(true);
+  TEST_ASSERT_EQUAL(2, (int)w.b.sent.size());  // the alert, then the regular report of the first wake
+  TEST_ASSERT_TRUE(w.b.sent[0].active);
+  TEST_ASSERT_EQUAL(0, w.b.sent[0].age);
+  TEST_ASSERT_EQUAL(0, w.b.sent[0].fresh);    // nothing from the hub yet
+  TEST_ASSERT_EQUAL(101, w.b.sent[1].fresh);  // the number the hub gave with the alert's confirmation
+  TEST_ASSERT_EQUAL(1, w.b.infos);
+  TEST_ASSERT_EQUAL(180, w.k.responseMs);
+  TEST_ASSERT_EQUAL(5000, (int)s.ms);  // the input stays on, so a timer repeats the report
+}
+
+static void asked_for_proof_the_node_reports_again() {
+  Wake w;
+  w.b.proveOnce = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(2, (int)w.b.sent.size());  // the regular report, and again with the new number
+  TEST_ASSERT_EQUAL(101, w.b.sent[1].fresh);
+  TEST_ASSERT_TRUE(w.b.sent[1].counter != w.b.sent[0].counter);
+}
+
+static void an_unconfirmed_alert_waits_with_its_time_and_backs_off() {
+  Wake w;
+  w.run(true);
+  w.b.hubThere = false;
+  w.b.inputs[0] = true;
+  w.b.clock += 100;
+  NwSleep s = w.run();
+  TEST_ASSERT_EQUAL(1, w.k.waiting.count);
+  TEST_ASSERT_EQUAL(30000, (int)s.ms);
+  w.b.inputs[0] = false;
+  w.b.clock += 30;
+  s = w.run();
+  TEST_ASSERT_EQUAL(60000, (int)s.ms);  // twice as long
+  w.b.hubThere = true;
+  w.b.clock += 60;
+  size_t before = w.b.sent.size();
+  w.run();
+  TEST_ASSERT_EQUAL(0, w.k.waiting.count);
+  TEST_ASSERT_TRUE(w.b.sent[before].active);
+  TEST_ASSERT_EQUAL(90, w.b.sent[before].age);  // when it happened, not when it got through
+  TEST_ASSERT_EQUAL(0, w.k.retryS);
+}
+
+static void ages_follow_the_clocks_rate() {
+  Wake w;
+  w.k.clock = {0, 1800000000, 1.05, true};  // the node's clock runs 5% slow
+  w.b.hubThere = false;
+  w.b.inputs[0] = true;
+  w.run(true);
+  w.b.inputs[0] = false;
+  w.b.hubThere = true;
+  w.b.clock += 1000;
+  w.run();
+  TEST_ASSERT_EQUAL(1050, w.b.sent[0].age);
+}
+
+static void the_hubs_settings_are_followed() {
+  Wake w;
+  w.b.answer.everyS = 3600;
+  w.b.answer.repeatS = 3;
+  w.run(true);
+  TEST_ASSERT_EQUAL(3600, nwReportEveryS(w.k, w.config));
+  w.b.inputs[0] = true;
+  w.b.clock += 10;
+  NwSleep s = w.run();
+  TEST_ASSERT_EQUAL(3000, (int)s.ms);
+  w.b.inputs[0] = false;
+  w.b.clock += 10;
+  s = w.run();  // gone off: the clear report, then sleep until the next regular one
+  TEST_ASSERT_EQUAL((3600 - 20) * 1000, (int)s.ms);
+}
+
+static void nothing_to_say_sends_nothing() {
+  Wake w;
+  w.run(true);
+  size_t before = w.b.sent.size();
+  w.b.clock += 600;
+  NwSleep s = w.run();
+  TEST_ASSERT_EQUAL(before, w.b.sent.size());
+  TEST_ASSERT_EQUAL((7200 - 600) * 1000, (int)s.ms);
+  w.b.clock += 6600;
+  w.run();
+  TEST_ASSERT_EQUAL(before + 1, w.b.sent.size());  // the next regular report
+}
+
+static void a_low_battery_reports_less_and_a_flat_one_stops() {
+  Wake w;
+  w.run(true, 3400);  // 11%
+  TEST_ASSERT_TRUE(w.k.saving);
+  TEST_ASSERT_EQUAL(3 * 7200, nwReportEveryS(w.k, w.config));
+  NwSleep s = w.run(false, 3100);
+  TEST_ASSERT_TRUE(w.k.stopped);
+  TEST_ASSERT_FALSE(s.wakeOnInputs);
+  TEST_ASSERT_EQUAL(3600000, (int)s.ms);
+  TEST_ASSERT_TRUE(nwStillFlat(w.k, w.config, 3300, s));  // still not back at 3.4 V
+  TEST_ASSERT_FALSE(nwStillFlat(w.k, w.config, 3450, s));
+  TEST_ASSERT_FALSE(w.k.stopped);
+}
+
+static void an_update_only_with_nothing_else_to_do() {
+  Wake w;
+  w.b.answer.update = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.updates);
+  w.b.inputs[0] = true;
+  w.b.clock += 10;
+  w.run();
+  TEST_ASSERT_EQUAL(1, w.b.updates);  // not while an input is on
+  w.b.inputs[0] = false;
+  w.b.clock += 10;
+  w.run(false, 3400);  // nor while saving the battery
+  TEST_ASSERT_EQUAL(1, w.b.updates);
+}
+
+static void a_new_firmware_is_kept_or_undone() {
+  Wake w;
+  w.b.testing = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.kept);
+  Wake x;
+  x.b.testing = true;
+  x.b.hubThere = false;
+  for (int i = 0; i < 3; i++) {
+    x.b.clock += 60;
+    x.run(i == 0);
+  }
+  TEST_ASSERT_EQUAL(0, x.b.kept);
+  TEST_ASSERT_EQUAL(1, x.b.undone);  // the third wake that could not reach the hub
+}
+
+static void a_walk_test_shows_each_alert() {
+  Wake w;
+  w.k.walkAtPowerUp = true;
+  w.k.poweredAt = w.b.clock;
+  w.b.inputs[0] = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.signals);
+  w.b.inputs[0] = false;
+  w.b.clock += 700;  // after the 10 minutes
+  w.run();
+  w.b.inputs[0] = true;
+  w.run();
+  TEST_ASSERT_EQUAL(1, w.b.signals);
+}
+
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(alert_queue_keeps_each_alert_in_order);
-  RUN_TEST(retries_back_off_to_a_limit);
-  RUN_TEST(saving_has_a_gap);
   RUN_TEST(keys_and_fingerprint);
   RUN_TEST(hello);
   RUN_TEST(answers);
@@ -244,6 +449,19 @@ int main() {
   RUN_TEST(info);
   RUN_TEST(sealed_messages);
   RUN_TEST(firmware_parts);
+  RUN_TEST(alert_queue_keeps_each_alert_in_order);
+  RUN_TEST(retries_back_off_to_a_limit);
+  RUN_TEST(saving_has_a_gap);
   RUN_TEST(the_clock_learns_its_rate);
+  RUN_TEST(an_alert_goes_out_at_once_and_echoes_the_hubs_number);
+  RUN_TEST(asked_for_proof_the_node_reports_again);
+  RUN_TEST(an_unconfirmed_alert_waits_with_its_time_and_backs_off);
+  RUN_TEST(ages_follow_the_clocks_rate);
+  RUN_TEST(the_hubs_settings_are_followed);
+  RUN_TEST(nothing_to_say_sends_nothing);
+  RUN_TEST(a_low_battery_reports_less_and_a_flat_one_stops);
+  RUN_TEST(an_update_only_with_nothing_else_to_do);
+  RUN_TEST(a_new_firmware_is_kept_or_undone);
+  RUN_TEST(a_walk_test_shows_each_alert);
   return UNITY_END();
 }

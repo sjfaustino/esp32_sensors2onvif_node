@@ -1,5 +1,7 @@
 // A sensor node for the sensors2onvif hub: wakes when its sensor fires or on a timer, tells the hub over ESP-NOW, keeps
-// telling it until the hub confirms, and sleeps. The messages are in lib/nodeproto; the settings in include/config.h.
+// telling it until the hub confirms, and sleeps. This file is the board: pins, radio, flash, LED, sleep and updates.
+// What to do on each wake is decided in lib/nodeproto/node_wake.cpp, the messages are the hub's lib/s2o_proto, and the
+// settings are in include/config.h.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -13,24 +15,24 @@
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <sdkconfig.h>
-#include <sys/time.h>
+#include <atomic>
 #include "config.h"
-#include "node_proto.h"
-#include "node_rules.h"
+#include "node_wake.h"
+#include "s2o_messages.h"
 #include "version.h"
 
 static const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-static const int SEND_TRIES = 5;           // on one channel, before looking for the hub on the others
+static const int SEND_TRIES = 5;              // on one channel, before looking for the hub on the others
 static const uint32_t CONFIRM_WAIT_MS = 300;  // the hub's README: wait at least this long before sending again
 static const uint32_t ANSWER_WAIT_MS = 150;   // for the hub's answer to a hello, on each channel
+static const uint32_t SENT_WAIT_MS = 100;     // for the radio to say a message the node does not wait an answer for is out
 static const uint32_t UPDATE_MAX_S = 300;     // a firmware update that takes longer is given up
 static const uint32_t PART_WAIT_MS = 300;     // for the parts of an update the node asked for
 static const int UPDATE_TRIES = 3;            // fetches of one update that failed, before the node stops trying it
-static const int UNDER_TEST_TRIES = 3;        // wakes a new firmware gets to reach the hub before it undoes itself
 
 // The hub finds this in the firmware file put on it, to learn the version it will offer the nodes.
-static constexpr char VERSION_MARK[] = "sensors2onvif-node-version=" NODE_VERSION;
-static const char* const VERSION = VERSION_MARK + sizeof("sensors2onvif-node-version=") - 1;
+static constexpr char VERSION_MARK[] = S2O_NODE_IMAGE_MARK NODE_VERSION;
+static const char* const VERSION = VERSION_MARK + sizeof(S2O_NODE_IMAGE_MARK) - 1;
 
 // The node's inputs: its sensor, and its tamper switch if it has one.
 struct Input {
@@ -45,57 +47,54 @@ static const Input INPUTS[] = {
 #endif
 };
 static const int INPUT_COUNT = sizeof(INPUTS) / sizeof(INPUTS[0]);
+static_assert(INPUT_COUNT <= NW_MAX_INPUTS, "more inputs than a wake handles");
 #if TAMPER_PIN >= 0 && CONFIG_IDF_TARGET_ESP32 && !SENSOR_ACTIVE_HIGH
 #error "a classic ESP32 wakes on its pins all the same way, so with a tamper switch the sensor's output must go high"
 #endif
 
-// Kept through deep sleep, lost when the power goes; the hub copes with a report number that starts again. Plain data
-// with no constructor, so nothing overwrites it at a wake; it starts at zero, and is zeroed again when it was left by
-// other firmware, as after an update, whose layout may differ.
-struct Kept {
-  uint32_t counter;  // report numbers, which also number the sealed messages, so they start at random
-  bool counterSet;
-  NpQueue<ALERT_QUEUE> waiting;  // alerts the hub has not confirmed, on the node's own clock
-  bool wasOn[INPUT_COUNT];       // each input's state at the last wake, to tell a new activation
-  bool reportedOn[INPUT_COUNT];  // and the state the hub last confirmed
-  time_t poweredAt;              // for the walk test after power-up
-  bool walkAtPowerUp;            // only after power-up or the reset button, not after a crash or an update
-  time_t lastRegularAt;          // the last regular report the hub confirmed
-  bool regularSent;              // whether there has been one since power-up
-  uint32_t retryS;               // the wait before the next try, while the hub does not confirm
-  bool saving;                   // the battery is low, so the node reports less often
-  bool stopped;                  // the battery is nearly flat, so the node only waits for charge
-  NpClock clock;                 // how fast its clock runs against the hub's
-  uint32_t hubEveryS;            // set on the hub; 0 for the node's own
-  uint16_t hubRepeatS;
-  uint32_t walkUntil;            // a walk test started on the hub, until then on the hub's time
-  bool updateReady;
-  uint16_t responseMs;           // how long the last alert took to be confirmed
-  uint8_t restart;               // why the node last restarted, and how many times it has, from flash
-  uint16_t restarts;
-  uint32_t refused;              // the update it had undone, from flash
-  uint32_t failedImage;          // an update whose fetching failed, and how often
-  uint8_t failures;
-  bool infoDue;                  // something the info tells has changed
-  uint8_t testTries;             // wakes this firmware, just updated to, has failed to reach the hub
-};
+static NwConfig makeConfig() {
+  NwConfig c;
+  c.inputCount = INPUT_COUNT;
+  for (int i = 0; i < INPUT_COUNT; i++) c.inputNumber[i] = INPUTS[i].number;
+  c.reportEveryS = REPORT_EVERY_S;
+  c.repeatS = ACTIVE_REPEAT_S;
+  c.retryAfterS = RETRY_AFTER_S;
+  c.retryMaxS = RETRY_MAX_S;
+  c.savingBelow = SAVING_BELOW_PERCENT;
+  c.savingUntil = SAVING_UNTIL_PERCENT;
+  c.savingSlower = SAVING_SLOWER;
+  c.emptyMv = BATTERY_EMPTY_MV;
+  c.fullMv = BATTERY_FULL_MV;
+  c.stopMv = BATTERY_STOP_MV;
+  c.resumeMv = BATTERY_RESUME_MV;
+  c.batteryCheckS = BATTERY_CHECK_S;
+  c.walkTestS = WALK_TEST_S;
+  return c;
+}
+
+// Kept through deep sleep; see NwKept. The mark tells it was left by this firmware, so another's layout is never read.
 static constexpr uint32_t fnv(const char* s, uint32_t h = 2166136261u) { return *s ? fnv(s + 1, (h ^ (uint8_t)*s) * 16777619u) : h; }
-static const uint32_t KEPT_MARK = fnv(VERSION_MARK) ^ (uint32_t)sizeof(Kept);
+static const uint32_t KEPT_MARK = fnv(VERSION_MARK) ^ (uint32_t)sizeof(NwKept);
 RTC_DATA_ATTR static uint32_t keptMark;
-RTC_DATA_ATTR static Kept kept;
+RTC_DATA_ATTR static NwKept kept;
 
 // Kept in flash: the node's own key, and the hub it paired with.
 struct Pairing {
-  uint8_t nodePrivate[NP_KEY_LEN], nodePublic[NP_KEY_LEN];
+  uint8_t nodePrivate[S2O_X25519_LEN], nodePublic[S2O_X25519_LEN];
   bool paired = false;
-  uint8_t hubMac[6], hubPublic[NP_KEY_LEN], nodeKey[NP_NODE_KEY_LEN];
+  uint8_t hubMac[6], hubPublic[S2O_X25519_LEN], nodeKey[S2O_NODE_KEY_LEN];
   uint8_t channel = 1;
 };
 static Pairing pairing;
 static uint8_t myMac[6];
 static bool underTest = false;  // this firmware was just updated to, and has not reached the hub yet
 
-// What the hub sent, from the Wi-Fi task: a few at a time, as the parts of an update come together.
+static S2oKey nodeKey() { return {pairing.nodeKey, S2O_NODE_KEY_LEN}; }
+
+static void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[15]) { s2oFingerprint(key, out); }
+
+// ---- what the hub sends, from the Wi-Fi task: a few at a time, as the parts of an update come together ----
+
 struct Heard {
   uint8_t from[6];
   uint8_t data[250];
@@ -104,63 +103,77 @@ struct Heard {
 };
 static const int HEARD_ROOM = 8;
 static Heard heardQueue[HEARD_ROOM];
-static volatile int heardHead = 0, heardTail = 0;  // the Wi-Fi task moves the head, the main code the tail
-static int heardRssi = 0;                          // of the last message taken
+// The Wi-Fi task writes an entry and then moves the head, the main code reads it and then moves the tail. Release and
+// acquire make each see the other's entry whole, which on the two cores of a classic ESP32 nothing else would.
+static std::atomic<int> heardHead{0}, heardTail{0};
+static int heardRssi = 0;  // of the last message taken
 
 static void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-  int next = (heardHead + 1) % HEARD_ROOM;
-  if (next == heardTail || len > (int)sizeof(Heard::data)) return;  // full: the node asks again
-  Heard& h = heardQueue[heardHead];
+  int head = heardHead.load(std::memory_order_relaxed), next = (head + 1) % HEARD_ROOM;
+  if (next == heardTail.load(std::memory_order_acquire) || len > (int)sizeof(Heard::data)) return;  // full: the node asks again
+  Heard& h = heardQueue[head];
   memcpy(h.from, info->src_addr, 6);
   memcpy(h.data, data, len);
   h.len = len;
   h.rssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
-  heardHead = next;
+  heardHead.store(next, std::memory_order_release);
 }
 
-static void clearHeard() { heardTail = heardHead; }
+static void clearHeard() { heardTail.store(heardHead.load(std::memory_order_acquire), std::memory_order_release); }
 
 static bool takeHeard(uint32_t ms, Heard& out) {
   uint32_t start = millis();
-  while (heardTail == heardHead && millis() - start < ms) delay(2);
-  if (heardTail == heardHead) return false;
-  out = heardQueue[heardTail];
-  heardTail = (heardTail + 1) % HEARD_ROOM;
+  int tail = heardTail.load(std::memory_order_relaxed);
+  while (tail == heardHead.load(std::memory_order_acquire) && millis() - start < ms) delay(2);
+  if (tail == heardHead.load(std::memory_order_acquire)) return false;
+  out = heardQueue[tail];
+  heardTail.store((tail + 1) % HEARD_ROOM, std::memory_order_release);
   heardRssi = out.rssi;
   return true;
 }
 
+// The radio's word that a message is out, for those the node does not wait an answer for.
+static std::atomic<bool> sentDone{false};
+static void onSent(const esp_now_send_info_t*, esp_now_send_status_t) { sentDone.store(true, std::memory_order_release); }
+
+static void sendAndWait(const uint8_t mac[6], const uint8_t* data, int len) {
+  sentDone.store(false, std::memory_order_relaxed);
+  if (esp_now_send(mac, data, len) != ESP_OK) return;
+  uint32_t start = millis();
+  while (!sentDone.load(std::memory_order_acquire) && millis() - start < SENT_WAIT_MS) delay(1);
+}
+
 // ---- flash ----
 
-static NpRestart restartReason() {
+static uint8_t restartReason() {
   switch (esp_reset_reason()) {
-    case ESP_RST_POWERON: return NP_RESTART_POWER;
-    case ESP_RST_EXT: return NP_RESTART_BUTTON;
+    case ESP_RST_POWERON: return S2O_RESTART_POWER;
+    case ESP_RST_EXT: return S2O_RESTART_BUTTON;
     case ESP_RST_SW:
-    case ESP_RST_DEEPSLEEP: return NP_RESTART_SOFTWARE;  // an update, or an update undone
-    case ESP_RST_PANIC: return NP_RESTART_CRASH;
+    case ESP_RST_DEEPSLEEP: return S2O_RESTART_SOFTWARE;  // an update, or an update undone
+    case ESP_RST_PANIC: return S2O_RESTART_CRASH;
     case ESP_RST_INT_WDT:
     case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT: return NP_RESTART_WATCHDOG;
-    case ESP_RST_BROWNOUT: return NP_RESTART_BROWNOUT;
-    default: return NP_RESTART_UNKNOWN;
+    case ESP_RST_WDT: return S2O_RESTART_WATCHDOG;
+    case ESP_RST_BROWNOUT: return S2O_RESTART_BROWNOUT;
+    default: return S2O_RESTART_UNKNOWN;
   }
 }
 
 static void loadPairing(bool restarted) {
   Preferences p;
   p.begin("node", false);
-  if (p.getBytes("priv", pairing.nodePrivate, NP_KEY_LEN) != NP_KEY_LEN) {
+  if (p.getBytes("priv", pairing.nodePrivate, S2O_X25519_LEN) != S2O_X25519_LEN) {
     // Made once, before Wi-Fi starts, from the chip's noise source: esp_random() alone is truly random only while the
     // radio runs, and this source must be off again before it does.
     bootloader_random_enable();
-    esp_fill_random(pairing.nodePrivate, NP_KEY_LEN);
+    esp_fill_random(pairing.nodePrivate, S2O_X25519_LEN);
     bootloader_random_disable();
-    p.putBytes("priv", pairing.nodePrivate, NP_KEY_LEN);
+    p.putBytes("priv", pairing.nodePrivate, S2O_X25519_LEN);
   }
-  npX25519Public(pairing.nodePublic, pairing.nodePrivate);
-  pairing.paired = p.getBytes("hubmac", pairing.hubMac, 6) == 6 && p.getBytes("hubpub", pairing.hubPublic, NP_KEY_LEN) == NP_KEY_LEN &&
-                   p.getBytes("key", pairing.nodeKey, NP_NODE_KEY_LEN) == NP_NODE_KEY_LEN;
+  s2oX25519Public(pairing.nodePublic, pairing.nodePrivate);
+  pairing.paired = p.getBytes("hubmac", pairing.hubMac, 6) == 6 && p.getBytes("hubpub", pairing.hubPublic, S2O_X25519_LEN) == S2O_X25519_LEN &&
+                   p.getBytes("key", pairing.nodeKey, S2O_NODE_KEY_LEN) == S2O_NODE_KEY_LEN;
   pairing.channel = p.getUChar("channel", 1);
   // Just updated to, and not yet kept. The chip goes back to the old firmware by itself only after a reset, not after a
   // wake from deep sleep, so the node undoes it itself if it cannot reach the hub.
@@ -188,8 +201,8 @@ static void savePairing() {
   Preferences p;
   p.begin("node", false);
   p.putBytes("hubmac", pairing.hubMac, 6);
-  p.putBytes("hubpub", pairing.hubPublic, NP_KEY_LEN);
-  p.putBytes("key", pairing.nodeKey, NP_NODE_KEY_LEN);
+  p.putBytes("hubpub", pairing.hubPublic, S2O_X25519_LEN);
+  p.putBytes("key", pairing.nodeKey, S2O_NODE_KEY_LEN);
   p.putUChar("channel", pairing.channel);
   p.end();
 }
@@ -202,26 +215,12 @@ static void forgetHub() {
   pairing.paired = false;
 }
 
-// The firmware the chip went to after an update reached the hub, so it is kept: the chip no longer goes back.
+// The core would otherwise keep every new firmware the moment it starts; this one is kept once it reaches the hub.
 extern "C" bool verifyRollbackLater() { return true; }
-static void keepThisFirmware() {
-  if (!underTest) return;
-  underTest = false;
-  esp_ota_mark_app_valid_cancel_rollback();
-  Preferences p;
-  p.begin("node", false);
-  p.remove("trying");
-  p.remove("refused");
-  p.end();
-  kept.refused = 0;
-  Serial.println("The update reached the hub, so it is kept.");
-}
 
 // ---- the radio ----
 
-static void setChannel(uint8_t channel) {
-  esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
-}
+static void setChannel(uint8_t channel) { esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE); }
 
 static void addPeer(const uint8_t mac[6]) {
   if (esp_now_is_peer_exist(mac)) return;
@@ -238,26 +237,34 @@ static void startRadio() {
   esp_read_mac(myMac, ESP_MAC_WIFI_STA);
   esp_now_init();
   esp_now_register_recv_cb(onReceive);
+  esp_now_register_send_cb(onSent);
   addPeer(BROADCAST);
+}
+
+// Reads the hub's answer to a hello. For "paired" it works out the node's key from the node's private key and the hub's
+// public key, and checks the answer's signature with it: false when it does not match, as from anything but that hub.
+static bool readAnswer(const Heard& h, uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_LEN], uint8_t key[S2O_NODE_KEY_LEN]) {
+  if (!s2oReadAnswer(h.data, h.len, state, channel, hubPublic)) return false;
+  if (state != S2O_PAIRED) return true;  // waiting for approval: nothing to check yet
+  return s2oNodeKey(pairing.nodePrivate, hubPublic, hubPublic, pairing.nodePublic, key) && s2oSignatureOk({key, S2O_NODE_KEY_LEN}, myMac, h.data, h.len);
 }
 
 // Says hello on each channel in turn and returns the first answer that is good: from the hub it paired with, when
 // paired, signed with their key; or, while pairing, any hub's, waiting or paired.
-static bool helloRound(NpAnswer& answer, uint8_t nodeKey[NP_NODE_KEY_LEN], uint8_t from[6]) {
-  uint8_t hello[NP_HELLO_LEN];
+static bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_LEN], uint8_t key[S2O_NODE_KEY_LEN], uint8_t from[6]) {
+  uint8_t hello[S2O_HELLO_LEN];
   uint8_t inputs = 0;  // the hub makes inputs 1 to this
   for (const Input& in : INPUTS) inputs = in.number > inputs ? in.number : inputs;
-  npHello(inputs, pairing.nodePublic, hello);
-  for (uint8_t channel = 1; channel <= 13; channel++) {
-    setChannel(channel);
+  s2oHello(inputs, pairing.nodePublic, hello);
+  for (uint8_t ch = 1; ch <= 13; ch++) {
+    setChannel(ch);
     clearHeard();
     esp_now_send(BROADCAST, hello, sizeof(hello));
     Heard h;
-    if (!takeHeard(ANSWER_WAIT_MS, h)) continue;
-    if (!npReadAnswer(h.data, h.len, myMac, pairing.nodePrivate, pairing.nodePublic, answer, nodeKey)) continue;
+    if (!takeHeard(ANSWER_WAIT_MS, h) || !readAnswer(h, state, channel, hubPublic, key)) continue;
     memcpy(from, h.from, 6);
     // Once paired, only the hub it paired with: anything else answering in its place could take its alerts.
-    if (pairing.paired && (answer.state != 1 || memcmp(answer.hubPublic, pairing.hubPublic, NP_KEY_LEN) != 0)) continue;
+    if (pairing.paired && (state != S2O_PAIRED || memcmp(hubPublic, pairing.hubPublic, S2O_X25519_LEN) != 0)) continue;
     return true;
   }
   return false;
@@ -265,21 +272,23 @@ static bool helloRound(NpAnswer& answer, uint8_t nodeKey[NP_NODE_KEY_LEN], uint8
 
 // At the first start, or after the forget button: until approved on the hub, or PAIRING_FOR_S.
 static bool pairWithHub() {
-  Serial.printf("Pairing. This node's fingerprint is %s: approve it on the hub's ESP-NOW page once it shows there.\n",
-                npFingerprint(pairing.nodePublic).c_str());
+  char mine[15];
+  fingerprint(pairing.nodePublic, mine);
+  Serial.printf("Pairing. This node's fingerprint is %s: approve it on the hub's ESP-NOW page once it shows there.\n", mine);
   uint32_t start = millis();
   while (millis() - start < PAIRING_FOR_S * 1000UL) {
-    NpAnswer answer;
-    uint8_t key[NP_NODE_KEY_LEN], from[6];
-    if (helloRound(answer, key, from)) {
-      if (answer.state == 1) {
+    uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
+    if (helloRound(state, channel, hubPublic, key, from)) {
+      if (state == S2O_PAIRED) {
         memcpy(pairing.hubMac, from, 6);
-        memcpy(pairing.hubPublic, answer.hubPublic, NP_KEY_LEN);
-        memcpy(pairing.nodeKey, key, NP_NODE_KEY_LEN);
-        pairing.channel = answer.channel;
+        memcpy(pairing.hubPublic, hubPublic, S2O_X25519_LEN);
+        memcpy(pairing.nodeKey, key, S2O_NODE_KEY_LEN);
+        pairing.channel = channel;
         pairing.paired = true;
         savePairing();
-        Serial.printf("Paired, on channel %u. The hub's fingerprint is %s.\n", answer.channel, npFingerprint(answer.hubPublic).c_str());
+        char theirs[15];
+        fingerprint(hubPublic, theirs);
+        Serial.printf("Paired, on channel %u. The hub's fingerprint is %s.\n", channel, theirs);
         return true;
       }
       Serial.println("The hub has the node; waiting for it to be approved.");
@@ -289,103 +298,13 @@ static bool pairWithHub() {
   return false;
 }
 
-// What the hub sends with each confirmation: its time, the node's settings made there, a walk test, an update.
-static void heardFromHub(const NpFromHub& h) {
-  kept.clock.sync(time(nullptr), h.hubTime);
-  if (h.everyS != kept.hubEveryS || h.repeatS != kept.hubRepeatS) {
-    kept.hubEveryS = h.everyS;
-    kept.hubRepeatS = h.repeatS;
-    kept.infoDue = true;  // the hub's silent time follows how often the node says it reports
-  }
-  kept.walkUntil = h.walkUntil;
-  kept.updateReady = h.update;
-  keepThisFirmware();
-}
-
-// Sends the report, sealed, until the hub confirms it: first on the channel it last used, then on the hub's channel
-// found anew. Sealed with the report's own number, so a resend is the same message again.
-static bool sendReport(const NpReport& r) {
-  uint8_t message[NP_SEALED_MAX_LEN];
-  int len = npSealedReport(r, myMac, pairing.nodeKey, r.counter, message);
-  addPeer(pairing.hubMac);
-  for (int round = 0; round < 2; round++) {
-    setChannel(pairing.channel);
-    for (int i = 0; i < SEND_TRIES; i++) {
-      clearHeard();
-      esp_now_send(pairing.hubMac, message, len);  // the same report number each time, so the hub sees a resend
-      uint32_t start = millis();
-      Heard h;
-      while (millis() - start < CONFIRM_WAIT_MS && takeHeard(CONFIRM_WAIT_MS - (millis() - start), h)) {
-        NpFromHub fromHub;
-        if (memcmp(h.from, pairing.hubMac, 6) == 0 && npConfirms(h.data, h.len, myMac, pairing.nodeKey, r, &fromHub)) {
-          heardFromHub(fromHub);
-          return true;
-        }
-      }
-    }
-    // No confirmation: the router may have moved the hub to another channel.
-    NpAnswer answer;
-    uint8_t key[NP_NODE_KEY_LEN], from[6];
-    if (round || !helloRound(answer, key, from)) break;
-    pairing.channel = answer.channel;
-    savePairing();
-  }
-  return false;
-}
-
-// ---- the inputs and the battery ----
-
-static bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }
-
-static bool anyInputOn() {
-  for (const Input& in : INPUTS)
-    if (inputOn(in)) return true;
-  return false;
-}
-
-static int batteryMv() {
-#if BATTERY_PIN >= 0
-  return (int)(analogReadMilliVolts(BATTERY_PIN) * BATTERY_DIVIDER);
-#else
-  return -1;  // unknown
-#endif
-}
-
-static uint8_t batteryPercent(int mv) {
-  if (mv < 0) return NP_BATTERY_UNKNOWN;
-  if (mv <= BATTERY_EMPTY_MV) return 0;
-  if (mv >= BATTERY_FULL_MV) return 100;
-  return (uint8_t)((mv - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV));
-}
-
-static void noteBattery(uint8_t percent) {
-  bool was = kept.saving;
-  kept.saving = npSaving(kept.saving, percent, SAVING_BELOW_PERCENT, SAVING_UNTIL_PERCENT);
-  if (kept.saving != was) kept.infoDue = true;
-}
-
-// On the hub's clock; the node sleeps for as long on its own as lasts this on the hub's.
-static uint32_t reportEveryS() { return (kept.hubEveryS ? kept.hubEveryS : REPORT_EVERY_S) * (kept.saving ? SAVING_SLOWER : 1); }
-static uint32_t repeatS() { return kept.hubRepeatS ? kept.hubRepeatS : ACTIVE_REPEAT_S; }
-
-// Tells the hub how often to expect the node, what it is, and how it is. Not confirmed: it goes again with the next
-// regular report.
-static void sendInfo() {
-  NpInfo info;
-  info.everyS = reportEveryS();
-  info.saving = kept.saving || kept.stopped;
-  info.restart = kept.restart;
-  info.restarts = kept.restarts;
-  info.responseMs = kept.responseMs ? kept.responseMs : NP_RESPONSE_UNKNOWN;
-  info.chip = CONFIG_IDF_FIRMWARE_CHIP_ID;
-  info.refused = kept.refused;
-  info.sensor = SENSOR_NAME;
-  info.version = VERSION;
-  uint8_t message[NP_SEALED_MAX_LEN];
-  int len = npSealedInfo(info, myMac, pairing.nodeKey, ++kept.counter, message);
-  esp_now_send(pairing.hubMac, message, len);  // on the channel the hub just confirmed on
-  delay(50);                                   // so it is on the air before the node sleeps
-  kept.infoDue = false;
+// True when h is the hub's confirmation of exactly this report, plain or sealed.
+static bool confirms(const Heard& h, const S2oReport& r, S2oForNode& out) {
+  if (memcmp(h.from, pairing.hubMac, 6) != 0) return false;
+  uint8_t body[S2O_CONFIRMATION_BODY];
+  int n = s2oOpen(nodeKey(), myMac, h.data, h.len, true, body, sizeof(body));
+  if (n > 0) return s2oReadConfirmation(body, n, r, out);
+  return h.len == S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey(), myMac, h.data, h.len) && s2oReadConfirmation(h.data, S2O_CONFIRMATION_BODY, r, out);
 }
 
 // ---- the LED, for the walk test ----
@@ -403,30 +322,15 @@ static void led(uint8_t r, uint8_t g) {
 #endif
 }
 
-static void showSignal(bool confirmed, int rssi) {
-#if LED_PIN >= 0
-  if (!confirmed) {
-    led(40, 0);
-    delay(1000);
-    led(0, 0);
-    return;
-  }
-  int blinks = rssi >= -67 ? 3 : rssi >= -80 ? 2 : 1;
-  uint8_t r = blinks == 3 ? 0 : 40, g = blinks == 1 ? 0 : 40;  // green, yellow, red
-  for (int i = 0; i < blinks; i++) {
-    led(r, g);
-    delay(200);
-    led(0, 0);
-    delay(200);
-  }
-#endif
-}
-
-static bool walkTest(time_t now) {
-  return (kept.walkAtPowerUp && now - kept.poweredAt < WALK_TEST_S) || (kept.walkUntil && kept.clock.hubNow(now) < kept.walkUntil);
-}
-
 // ---- sleep ----
+
+static bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }
+
+static bool anyInputOn() {
+  for (const Input& in : INPUTS)
+    if (inputOn(in)) return true;
+  return false;
+}
 
 // Wakes on the timer, and on any input that is not on already: one that is would wake the chip at once.
 static void sleepMs(uint64_t ms, bool wakeOnInputs) {
@@ -473,17 +377,99 @@ static void watchAwake(uint32_t seconds) {
   esp_timer_start_once(awakeTimer, (uint64_t)seconds * 1000000ULL);
 }
 
-// ---- firmware updates ----
+// ---- the board, as a wake sees it ----
+
+class Board : public NwBoard {
+ public:
+  bool inputOn(int i) override { return ::inputOn(INPUTS[i]); }
+  int64_t now() override { return (int64_t)time(nullptr); }
+  uint32_t millis() override { return ::millis(); }
+
+  // Sends the report, sealed with its own number, so a resend is the same message again, until the hub confirms it:
+  // first on the channel it last used, then on the hub's channel found anew.
+  bool send(const S2oReport& r, S2oForNode& out) override {
+    uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
+    int len = s2oSeal(nodeKey(), myMac, r.counter, body, s2oReportBody(r, body), false, message);
+    addPeer(pairing.hubMac);
+    for (int round = 0; round < 2; round++) {
+      setChannel(pairing.channel);
+      for (int i = 0; i < SEND_TRIES; i++) {
+        clearHeard();
+        esp_now_send(pairing.hubMac, message, len);
+        uint32_t start = ::millis();
+        Heard h;
+        while (::millis() - start < CONFIRM_WAIT_MS && takeHeard(CONFIRM_WAIT_MS - (::millis() - start), h))
+          if (confirms(h, r, out)) return true;
+      }
+      // No confirmation: the router may have moved the hub to another channel.
+      uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
+      if (round || !helloRound(state, channel, hubPublic, key, from)) break;
+      pairing.channel = channel;
+      savePairing();
+    }
+    return false;
+  }
+
+  void sendInfo(const S2oInfo& base) override {
+    S2oInfo info = base;
+    info.chip = CONFIG_IDF_FIRMWARE_CHIP_ID;
+    s2oSetText(info.sensor, SENSOR_NAME);
+    s2oSetText(info.version, VERSION);
+    uint8_t body[S2O_INFO_MAX], message[S2O_SEALED_EXTRA + S2O_INFO_MAX];
+    int len = s2oSeal(nodeKey(), myMac, ++kept.counter, body, s2oInfoBody(info, body), false, message);
+    sendAndWait(pairing.hubMac, message, len);  // on the channel the hub just confirmed on; out before the node sleeps
+  }
+
+  void showSignal(bool confirmed) override {
+#if LED_PIN >= 0
+    if (!confirmed) {
+      led(40, 0);
+      delay(1000);
+      led(0, 0);
+      return;
+    }
+    int blinks = heardRssi >= -67 ? 3 : heardRssi >= -80 ? 2 : 1;
+    uint8_t r = blinks == 3 ? 0 : 40, g = blinks == 1 ? 0 : 40;  // green, yellow, red
+    for (int i = 0; i < blinks; i++) {
+      led(r, g);
+      delay(200);
+      led(0, 0);
+      delay(200);
+    }
+#endif
+  }
+
+  bool underTest() override { return ::underTest; }
+
+  void keepFirmware() override {
+    ::underTest = false;
+    esp_ota_mark_app_valid_cancel_rollback();
+    Preferences p;
+    p.begin("node", false);
+    p.remove("trying");
+    p.remove("refused");
+    p.end();
+    Serial.println("The update reached the hub, so it is kept.");
+  }
+
+  void undoFirmware() override {
+    Serial.println("This update cannot reach the hub; going back to the firmware before it.");
+    Serial.flush();
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
+
+  void updateFirmware(NwKept& k) override;
+};
 
 // Fetches the update the hub has ready, in parts, into the chip's other firmware slot, and restarts into it. Returns
 // when it did not: the hub stopped answering, the update was refused before, or an input came on, which the node must
 // report at once. While it runs, the node watches nothing else, so it stops for any input.
-static bool updateFirmware() {
+void Board::updateFirmware(NwKept& k) {
   const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
-  if (!target) return false;
+  if (!target) return;
   watchAwake(UPDATE_MAX_S + 30);  // the update has its own limit; this catches it hanging
   Serial.println("Fetching a firmware update from the hub.");
-  uint32_t image = 0, size = 0, offset = 0, started = millis();
+  uint32_t image = 0, size = 0, offset = 0, started = ::millis();
   esp_ota_handle_t ota = 0;
   bool begun = false, failed = false, stop = false;
   int silent = 0;
@@ -495,21 +481,21 @@ static bool updateFirmware() {
       stop = true;
       break;
     }
-    if (millis() - started > UPDATE_MAX_S * 1000UL || silent > 10) {
+    if (::millis() - started > UPDATE_MAX_S * 1000UL || silent > 10) {
       failed = true;
       break;
     }
-    uint8_t ask[NP_FIRMWARE_ASK_LEN];
-    npFirmwareAsk(image, begun ? offset : NP_FIRMWARE_DESCRIBE, myMac, pairing.nodeKey, ask);
+    uint8_t ask[S2O_ASK_LEN];
+    s2oAsk(nodeKey(), myMac, image, begun ? offset : S2O_DESCRIBE, ask);
     clearHeard();
     esp_now_send(pairing.hubMac, ask, sizeof(ask));
     bool progress = false;
-    uint32_t askedAt = millis();
+    uint32_t askedAt = ::millis();
     Heard h;
-    while (!failed && !stop && millis() - askedAt < PART_WAIT_MS && takeHeard(PART_WAIT_MS - (millis() - askedAt), h)) {
-      NpPart part;
-      if (memcmp(h.from, pairing.hubMac, 6) != 0 || !npReadPart(h.data, h.len, myMac, pairing.nodeKey, part)) continue;
-      if (part.offset == NP_FIRMWARE_DESCRIBE) {
+    while (!failed && !stop && ::millis() - askedAt < PART_WAIT_MS && takeHeard(PART_WAIT_MS - (::millis() - askedAt), h)) {
+      S2oPart part;
+      if (memcmp(h.from, pairing.hubMac, 6) != 0 || !s2oReadPart(h.data, h.len, part) || !s2oSignatureOk(nodeKey(), myMac, h.data, h.len)) continue;
+      if (part.offset == S2O_DESCRIBE) {
         if (begun) {  // the hub has another update now: start again later
           failed = true;
           break;
@@ -517,9 +503,9 @@ static bool updateFirmware() {
         image = part.image;
         size = part.size;
         Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)size);
-        if (image == kept.refused || (image == kept.failedImage && kept.failures >= UPDATE_TRIES) || size > target->size) {
+        if (image == k.refused || (image == k.failedImage && k.failures >= UPDATE_TRIES) || size > target->size) {
           Serial.println("Not taken: it was undone or failed before, or it does not fit.");
-          kept.updateReady = false;
+          k.updateReady = false;
           stop = true;
           break;
         }
@@ -559,10 +545,9 @@ static bool updateFirmware() {
   if (begun) esp_ota_abort(ota);
   if (failed) {
     Serial.println("The update failed; it is tried again later.");
-    kept.failures = image == kept.failedImage ? kept.failures + 1 : 1;
-    kept.failedImage = image;
+    k.failures = image == k.failedImage ? k.failures + 1 : 1;
+    k.failedImage = image;
   }
-  return false;
 }
 
 // ---- the self-trigger test ----
@@ -593,6 +578,14 @@ static void selfTriggerTest() {
 
 // ---- each wake ----
 
+static int batteryMv() {
+#if BATTERY_PIN >= 0
+  return (int)(analogReadMilliVolts(BATTERY_PIN) * BATTERY_DIVIDER);
+#else
+  return -1;  // unknown
+#endif
+}
+
 void setup() {
   Serial.begin(115200);
   for (const Input& in : INPUTS) pinMode(in.pin, INPUT);
@@ -600,6 +593,7 @@ void setup() {
 #if LED_PIN >= 0 && !LED_RGB
   pinMode(LED_PIN, OUTPUT);
 #endif
+  const NwConfig config = makeConfig();
   // A first start: power-up, a reset, or a wake left by other firmware, whose kept state means nothing here.
   bool restarted = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED;
   bool firstStart = restarted || keptMark != KEPT_MARK;
@@ -607,28 +601,18 @@ void setup() {
     memset(&kept, 0, sizeof(kept));
     keptMark = KEPT_MARK;
   }
-  if (kept.waiting.count > ALERT_QUEUE) kept.waiting.count = 0;  // never trust a count to index with
-  time_t now = time(nullptr);
-  if (firstStart) kept.poweredAt = now;
+  if (firstStart) kept.poweredAt = time(nullptr);
 
-  // A nearly flat battery: nothing but waiting for charge, without the radio, whose surge could restart the chip.
   int mv = batteryMv();
-  if (kept.stopped) {
-    if (mv < BATTERY_RESUME_MV) sleepFor(BATTERY_CHECK_S, false);
-    kept.stopped = false;
-    kept.infoDue = true;
-    Serial.println("The battery has charge again.");
-  }
-  // Flat now: this wake still sends what it has, a last regular report and the info, then the node stops. Set before
-  // anything else, so it holds even if the node is put to sleep for being awake too long.
-  bool stopping = mv >= 0 && mv < BATTERY_STOP_MV;
-  kept.stopped = stopping;
+  NwSleep sleep;
+  if (nwStillFlat(kept, config, mv, sleep)) sleepMs(sleep.ms, sleep.wakeOnInputs);
 
   loadPairing(firstStart);
   if (firstStart) {
-    kept.walkAtPowerUp = kept.restart == NP_RESTART_POWER || kept.restart == NP_RESTART_BUTTON;
-    Serial.printf("Sensor node %s, fingerprint %s, restart %u (%u so far).\n", VERSION, npFingerprint(pairing.nodePublic).c_str(),
-                  (unsigned)kept.restart, (unsigned)kept.restarts);
+    kept.walkAtPowerUp = kept.restart == S2O_RESTART_POWER || kept.restart == S2O_RESTART_BUTTON;
+    char mine[15];
+    fingerprint(pairing.nodePublic, mine);
+    Serial.printf("Sensor node %s, fingerprint %s, restart %u (%u so far).\n", VERSION, mine, (unsigned)kept.restart, (unsigned)kept.restarts);
   }
   if (firstStart && digitalRead(FORGET_BUTTON_PIN) == LOW) {
     forgetHub();
@@ -636,7 +620,7 @@ void setup() {
   }
 #if SENSOR_WARMUP_S
   // Some sensors' outputs mean nothing for a while after power-up; on later wakes the sensor has stayed powered.
-  if (firstStart && kept.restart == NP_RESTART_POWER) {
+  if (firstStart && kept.restart == S2O_RESTART_POWER) {
     Serial.printf("Waiting %d s for the sensor to settle.\n", SENSOR_WARMUP_S);
     while (millis() < SENSOR_WARMUP_S * 1000UL) delay(100);
   }
@@ -655,90 +639,11 @@ void setup() {
   }
   watchAwake(AWAKE_MAX_S);
 
-  // New activations join the queue, with the time they happened; one that stays on is one activation.
-  now = time(nullptr);
-  bool on[INPUT_COUNT], sentAlert[INPUT_COUNT] = {false}, anyOn = false;
-  for (int i = 0; i < INPUT_COUNT; i++) {
-    on[i] = inputOn(INPUTS[i]);
-    if (on[i] && !kept.wasOn[i]) kept.waiting.add(INPUTS[i].number, ++kept.counter, now);
-    kept.wasOn[i] = on[i];
-    anyOn = anyOn || on[i];
-  }
-  uint8_t battery = batteryPercent(mv);
-  noteBattery(battery);
-
-  // Waiting alerts first, oldest first, each saying how long ago it happened, until one goes unconfirmed. The age is in
-  // the hub's seconds, as the node's clock runs fast or slow.
-  bool ok = true, alerted = false;
-  while (ok && kept.waiting.count) {
-    NpReport r;
-    r.input = kept.waiting.items[0].input;
-    r.active = true;
-    r.battery = battery;
-    r.counter = kept.waiting.items[0].counter;
-    r.age = kept.clock.real(now - kept.waiting.items[0].at);
-    ok = sendReport(r);
-    if (ok && !alerted) {  // from the program starting to the hub having it; the chip's own start-up comes before
-      uint32_t took = millis();
-      kept.responseMs = (uint16_t)(took < 65000 ? took : 65000);
-    }
-    Serial.printf("Alert on input %u, %u s ago, %s after %u ms.\n", r.input, (unsigned)r.age, ok ? "confirmed" : "not confirmed", (unsigned)millis());
-    bool walking = walkTest(now);
-    if (walking) showSignal(ok, heardRssi);
-    if (!ok) break;
-    alerted = true;
-    if (walking) kept.infoDue = true;  // so the hub shows how long it took, while someone walks the area
-    kept.waiting.dropOldest();
-    for (int i = 0; i < INPUT_COUNT; i++)
-      if (INPUTS[i].number == r.input) kept.reportedOn[i] = sentAlert[i] = true;
-  }
-
-  // Then each input's state, when there is something to say: still on, which keeps the hub's alert going; gone off; or a
-  // regular report, which tells the hub the node is alive.
-  bool regular = !kept.regularSent || now - kept.lastRegularAt >= kept.clock.nodeSeconds(reportEveryS()) || stopping;
-  for (int i = 0; ok && i < INPUT_COUNT; i++) {
-    bool repeat = on[i] && !sentAlert[i], cleared = !on[i] && kept.reportedOn[i];
-    if (!repeat && !cleared && !regular) continue;
-    NpReport r;
-    r.input = INPUTS[i].number;
-    r.active = on[i];
-    r.battery = battery;
-    r.counter = ++kept.counter;
-    ok = sendReport(r);
-    if (ok) kept.reportedOn[i] = on[i];
-  }
-  if (ok && regular) {
-    kept.lastRegularAt = now;
-    kept.regularSent = true;
-  }
-  if (ok && (regular || firstStart || kept.infoDue)) sendInfo();
-  if (kept.saving || stopping) Serial.println(stopping ? "The battery is nearly flat." : "Saving the battery.");
-
-  // An update only with nothing to report and battery to spare. An input that comes on stops it, and the node wakes at
-  // once to report it.
-  if (ok && kept.updateReady && !anyOn && !kept.waiting.count && !kept.saving && !stopping) {
-    updateFirmware();
-    if (anyInputOn()) sleepMs(1, true);
-  }
-
-  // A new firmware that cannot reach the hub is undone: the chip restarts into the one before, which tells the hub.
-  if (!ok && underTest && ++kept.testTries >= UNDER_TEST_TRIES) {
-    Serial.println("This update cannot reach the hub; going back to the firmware before it.");
-    Serial.flush();
-    esp_ota_mark_app_invalid_rollback_and_reboot();
-  }
-
-  // Backing off while the hub does not answer, so a hub that is down for a day does not empty the battery.
-  kept.retryS = npNextRetry(ok, kept.retryS, RETRY_AFTER_S, RETRY_MAX_S);
-  if (stopping) sleepFor(BATTERY_CHECK_S, false);
-  if (!ok) sleepFor(kept.retryS, true);
-  // While an input is on, it cannot wake the node again, so a timer does, to keep the hub's alert going.
-  if (anyOn) {
-    int64_t repeat = kept.clock.nodeSeconds(repeatS());
-    sleepFor(repeat > 1 ? (uint32_t)repeat : 1, true);
-  }
-  time_t next = kept.lastRegularAt + (time_t)kept.clock.nodeSeconds(reportEveryS()) - time(nullptr);
-  sleepFor(next > 1 ? (uint32_t)next : 1, true);
+  Board board;
+  sleep = nwWake(kept, config, board, firstStart, mv);
+  if (kept.saving || kept.stopped) Serial.println(kept.stopped ? "The battery is nearly flat." : "Saving the battery.");
+  Serial.printf("Sleeping %u ms after %u ms awake.\n", (unsigned)sleep.ms, (unsigned)millis());
+  sleepMs(sleep.ms, sleep.wakeOnInputs);
 }
 
 void loop() {}  // never reached: each wake runs setup() and sleeps again

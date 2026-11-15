@@ -44,9 +44,6 @@
 // RETRY_MAX_S, so a hub that is down for a day does not empty the battery. A new alert is still sent at once.
 #define RETRY_AFTER_S 30
 #define RETRY_MAX_S 600
-// Alerts kept while the hub cannot be reached, each with its own time, sent oldest first. When full, the newest stands
-// for any later ones.
-#define ALERT_QUEUE 8
 // Saving the battery: at or below SAVING_BELOW_PERCENT the node reports that it is alive SAVING_SLOWER times less often,
 // and tells the hub, until the battery is back at SAVING_UNTIL_PERCENT. Alerts are sent as always. Only with BATTERY_PIN.
 #define SAVING_BELOW_PERCENT 20

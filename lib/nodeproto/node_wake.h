@@ -1,0 +1,89 @@
+// What the node does each time it wakes, from its inputs as they are to how long it sleeps next, with the board behind
+// NwBoard so the PC tests can run it. The pins, the radio, flash and sleep are main.cpp's; the decisions are here.
+#pragma once
+#include <stdint.h>
+#include "node_rules.h"
+#include "s2o_messages.h"
+
+const int NW_MAX_INPUTS = 4;
+const int NW_QUEUE = 8;  // alerts kept while the hub cannot be reached; when full, the newest stands for later ones
+
+// From config.h.
+struct NwConfig {
+  int inputCount = 1;
+  uint8_t inputNumber[NW_MAX_INPUTS] = {1};  // as the hub lists each input
+  uint32_t reportEveryS = 2 * 3600;          // with nothing to report
+  uint32_t repeatS = 5;                      // while an input stays on
+  uint32_t retryAfterS = 30, retryMaxS = 600;
+  uint8_t savingBelow = 20, savingUntil = 30, savingSlower = 3;
+  int emptyMv = 3300, fullMv = 4200, stopMv = 3200, resumeMv = 3400;
+  uint32_t batteryCheckS = 3600;
+  uint32_t walkTestS = 600;
+  int underTestTries = 3;  // wakes a new firmware gets to reach the hub before it is undone
+};
+
+// Kept through deep sleep. Plain data with no constructor, so nothing overwrites it at a wake: it starts at zero, and
+// main.cpp zeroes it again when other firmware left it, as after an update.
+struct NwKept {
+  uint32_t counter;  // report numbers, which also number the sealed messages, so they start at random
+  bool counterSet;
+  NpQueue<NW_QUEUE> waiting;        // alerts the hub has not confirmed, on the node's own clock
+  bool wasOn[NW_MAX_INPUTS];        // each input's state at the last wake, to tell a new activation
+  bool reportedOn[NW_MAX_INPUTS];   // and the state the hub last confirmed
+  int64_t poweredAt;                // for the walk test after power-up
+  bool walkAtPowerUp;               // only after power-up or the reset button, not after a crash or an update
+  int64_t lastRegularAt;            // the last regular report the hub confirmed
+  bool regularSent;                 // whether there has been one since power-up
+  uint32_t retryS;                  // the wait before the next try, while the hub does not confirm
+  bool saving;                      // the battery is low, so the node reports less often
+  bool stopped;                     // the battery is nearly flat, so the node only waits for charge
+  NpClock clock;                    // how fast its clock runs against the hub's
+  uint32_t hubEveryS;               // set on the hub; 0 for the node's own
+  uint16_t hubRepeatS;
+  uint32_t walkUntil;               // a walk test started on the hub, until then on the hub's time
+  bool updateReady;
+  uint16_t responseMs;              // how long the last alert took to be confirmed
+  uint8_t restart;                  // why the node last restarted, and how many times it has, from flash
+  uint16_t restarts;
+  uint32_t refused;                 // the update it had undone, from flash
+  uint32_t failedImage;             // an update whose fetching failed, and how often
+  uint8_t failures;
+  bool infoDue;                     // something the info tells has changed
+  uint8_t testTries;                // wakes this firmware, just updated to, has failed to reach the hub
+  uint32_t fresh;                   // the hub's number for the next report, which shows it is not a recording
+};
+
+// What a wake needs from the board.
+class NwBoard {
+ public:
+  virtual ~NwBoard() {}
+  virtual bool inputOn(int i) = 0;
+  virtual int64_t now() = 0;     // the node's own clock, in seconds
+  virtual uint32_t millis() = 0;  // since the program started
+  // Sends the report, sealed, until the hub confirms it, looking for the hub on other channels if need be. False when it
+  // never did; otherwise out is what came with the confirmation.
+  virtual bool send(const S2oReport& r, S2oForNode& out) = 0;
+  virtual void sendInfo(const S2oInfo& info) = 0;
+  virtual void showSignal(bool confirmed) = 0;  // the walk test's LED, by the signal of the last confirmation
+  virtual bool underTest() = 0;   // running an update that has not reached the hub yet
+  virtual void keepFirmware() = 0;  // it has: keep it
+  virtual void undoFirmware() = 0;  // it cannot: go back to the one before; does not return on the board
+  // Fetches the update the hub has ready and restarts into it. Returns when it did not, having noted why in kept.
+  virtual void updateFirmware(NwKept& kept) = 0;
+};
+
+struct NwSleep {
+  uint64_t ms = 0;  // 0: until reset
+  bool wakeOnInputs = true;
+};
+
+// Before the radio starts: a node stopped for a flat battery that still is flat sleeps on, true, without the radio, whose
+// surge could restart the chip.
+bool nwStillFlat(NwKept& k, const NwConfig& c, int batteryMv, NwSleep& sleep);
+
+// The wake's work, once paired and with the radio on: queues new activations, sends what there is to send, and says how
+// long to sleep. firstStart: power-up, a reset, or a wake after other firmware. batteryMv -1 when it cannot be read.
+NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int batteryMv);
+
+uint8_t nwBatteryPercent(const NwConfig& c, int mv);
+uint32_t nwReportEveryS(const NwKept& k, const NwConfig& c);  // on the hub's clock

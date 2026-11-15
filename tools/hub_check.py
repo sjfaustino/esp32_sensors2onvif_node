@@ -87,7 +87,7 @@ def main():
             check('the node finds the hub\'s answer signed with the key both worked out', paired.startswith('paired '), paired)
 
             # An alert: the hub takes it, and its confirmation is the one the node waits for.
-            report = node.ask('report 1 1 1 0').split()[1]
+            report = node.ask('report 1 1 1 0 0').split()[1]
             confirmation = radio(report)  # already the confirmation, when the hub's next pass ran in between
             status = json.loads(api('GET', '/status')[1])
             check('the hub takes the node\'s alert', f'{FOLDER}/1' in status['active'], status)
@@ -99,19 +99,24 @@ def main():
             read = node.ask(f'confirm 1 1 1 {confirmation.split()[-1]}').split()
             check('the node accepts the hub\'s sealed confirmation', confirmation.startswith(MAC) and read[0] == 'ok', confirmation)
             check('and would not take it for another report', node.ask(f'confirm 1 1 2 {confirmation.split()[-1]}') == 'bad')
-            check('with it comes the hub\'s time, for the node\'s clock', len(read) == 6 and abs(int(read[1]) - time.time()) < 5, read)
+            check('with it comes the hub\'s time, for the node\'s clock', len(read) == 8 and abs(int(read[1]) - time.time()) < 5, read)
+            check('a first report, without the hub\'s number, is asked to prove the node is there', read[6:7] == ['1'] and read[7:8] != ['0'], read)
+            fresh = [int(read[7]) if len(read) == 8 else 0]
             row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
             check('the hub shows the report was sealed', row.get('sealed') is True, row)
 
             def alert(counter):
                 hub.ask('end-alerts', 'done end-alerts')
-                confirmed = radio(node.ask(f'report 1 1 {counter} 0').split()[1])
+                confirmed = radio(node.ask(f'report 1 1 {counter} 0 {fresh[0]}').split()[1])
                 for _ in range(50):
                     if confirmed:
                         break
                     time.sleep(0.05)
                     confirmed = hub.ask('last-sent', 'done last-sent')[len('done last-sent:'):].strip()
-                return node.ask(f'confirm 1 1 {counter} {confirmed.split()[-1] if confirmed else "00"}').split()
+                got = node.ask(f'confirm 1 1 {counter} {confirmed.split()[-1] if confirmed else "00"}').split()
+                if len(got) == 8:
+                    fresh[0] = int(got[7])  # as the node keeps it, for its next report
+                return got
 
             # Settings made on the hub, and a walk test started there, reach the node with its next confirmation.
             api('POST', f'/api/node-settings?path={FOLDER}', 'every=3600&repeat=4')
@@ -119,6 +124,7 @@ def main():
             read = alert(2)
             check('settings made on the hub reach the node', read[:1] == ['ok'] and read[2:4] == ['3600', '4'], read)
             check('and so does a walk test', read[:1] == ['ok'] and 590 <= int(read[4]) - int(read[1]) <= 600, read)
+            check('a report with the hub\'s number is taken as the node being there', read[6:7] == ['0'], read)
 
             # The node's info: the hub shows it, and works out the silent time from it.
             radio(node.ask('info 21600 1 RCWL-0516 sim').split()[1])
