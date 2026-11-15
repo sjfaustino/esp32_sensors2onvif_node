@@ -44,11 +44,11 @@ pio device monitor
 ```
 
 The first time, flash it over USB. After that, `.pio/build/esp32c6/firmware.bin` (or `esp32dev`) can go on the hub's
-ESP-NOW page under **Node firmware**, and the nodes update themselves over the air.
+Nodes and pairing page under **Node firmware**, and the nodes update themselves over the air.
 
 ## Pairing
 
-1. On the hub's ESP-NOW page, press **Allow new nodes to pair for 2 minutes**.
+1. On the hub's Nodes and pairing page, press **Allow new nodes to pair for 2 minutes**.
 2. Start the node. On its serial console it prints its fingerprint, such as `1ABE-D096-357D`; write it on the node's
    label. It says hello on each channel until the hub answers.
 3. The hub lists the node with that fingerprint. Approve it when they match. The node then pairs, prints the hub's
@@ -67,7 +67,7 @@ minutes, it sleeps until it is reset.
   times for a strong signal, 2 for a fair one, 1 for a weak one, in green, yellow or red on an RGB LED. It stays on for a
   second when the hub did not confirm. Walk past the sensor from where an intruder would come, and move the node until
   it is 3 blinks. After that the LED stays off. **Start a walk test** under the node's settings on the hub's Sensors page
-  does the same for 10 minutes without touching the node, from its next alert; the hub's ESP-NOW page then also shows how
+  does the same for 10 minutes without touching the node, from its next alert; the hub's Nodes and pairing page then also shows how
   long each alert took to be confirmed.
 - **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
   the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
@@ -101,7 +101,7 @@ minutes, it sleeps until it is reset.
   page shows them, and the hub sets **Report this node silent after** from the report time by itself; set it on the
   hub's Sensors page to choose another. A restart for a crash, the watchdog or a brownout is logged on the hub, as it
   often comes before a node fails: a weak battery or a bad wire.
-- **An update is ready:** put the node's `firmware.bin` on the hub's ESP-NOW page under **Node firmware**. After a report
+- **An update is ready:** put the node's `firmware.bin` on the hub's Nodes and pairing page under **Node firmware**. After a report
   with nothing else to send, and its battery not low, the node fetches it over ESP-NOW, a minute or so for 1 MB, into the
   chip's spare firmware slot, and restarts into it. If an input comes on meanwhile it stops at once to report it, and
   tries again later. The new firmware is kept once a report reaches the hub; if it cannot within 3 tries, or it crashes,
