@@ -14,6 +14,8 @@
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <sdkconfig.h>
 #include <atomic>
 #include "config.h"
@@ -101,33 +103,28 @@ struct Heard {
   int len;
   int rssi;
 };
+// Its memory is set aside when the firmware is built, so making it cannot fail. When full, what arrives is dropped, and
+// the node asks again.
 static const int HEARD_ROOM = 8;
-static Heard heardQueue[HEARD_ROOM];
-// The Wi-Fi task writes an entry and then moves the head, the main code reads it and then moves the tail. Release and
-// acquire make each see the other's entry whole, which on the two cores of a classic ESP32 nothing else would.
-static std::atomic<int> heardHead{0}, heardTail{0};
+static StaticQueue_t heardQueueState;
+static uint8_t heardQueueStore[HEARD_ROOM * sizeof(Heard)];
+static QueueHandle_t heardQueue = nullptr;
 static int heardRssi = 0;  // of the last message taken
 
 static void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-  int head = heardHead.load(std::memory_order_relaxed), next = (head + 1) % HEARD_ROOM;
-  if (next == heardTail.load(std::memory_order_acquire) || len > (int)sizeof(Heard::data)) return;  // full: the node asks again
-  Heard& h = heardQueue[head];
+  if (len > (int)sizeof(Heard::data)) return;
+  Heard h;
   memcpy(h.from, info->src_addr, 6);
   memcpy(h.data, data, len);
   h.len = len;
   h.rssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
-  heardHead.store(next, std::memory_order_release);
+  xQueueSend(heardQueue, &h, 0);
 }
 
-static void clearHeard() { heardTail.store(heardHead.load(std::memory_order_acquire), std::memory_order_release); }
+static void clearHeard() { xQueueReset(heardQueue); }
 
 static bool takeHeard(uint32_t ms, Heard& out) {
-  uint32_t start = millis();
-  int tail = heardTail.load(std::memory_order_relaxed);
-  while (tail == heardHead.load(std::memory_order_acquire) && millis() - start < ms) delay(2);
-  if (tail == heardHead.load(std::memory_order_acquire)) return false;
-  out = heardQueue[tail];
-  heardTail.store((tail + 1) % HEARD_ROOM, std::memory_order_release);
+  if (xQueueReceive(heardQueue, &out, pdMS_TO_TICKS(ms)) != pdTRUE) return false;
   heardRssi = out.rssi;
   return true;
 }
@@ -235,6 +232,7 @@ static void startRadio() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   esp_read_mac(myMac, ESP_MAC_WIFI_STA);
+  heardQueue = xQueueCreateStatic(HEARD_ROOM, sizeof(Heard), heardQueueStore, &heardQueueState);
   esp_now_init();
   esp_now_register_recv_cb(onReceive);
   esp_now_register_send_cb(onSent);

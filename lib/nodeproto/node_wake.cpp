@@ -84,13 +84,9 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     r.battery = battery;
     r.fresh = k.fresh;
     S2oForNode h;
-    bool ok = b.send(r, h);
-    if (!ok) return false;
+    if (!b.send(r, h)) return false;
     heardFromHub(k, b, h);
-    if (h.prove)
-      prove[input] = true;
-    else
-      prove[input] = false;
+    prove[input] = h.prove;
     return true;
   };
   auto inputIndex = [&](uint8_t number) {
