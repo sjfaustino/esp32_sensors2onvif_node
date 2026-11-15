@@ -1,0 +1,60 @@
+# Runs the unit tests, builds the firmware for both boards, and checks the node's messages against the hub's PC build,
+# on each push. The messages come from the hub's project (lib/s2o_proto), so that is checked out beside this one, as
+# on a PC. Windows, because the hub's PC build links Winsock.
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: esp32_sensor_node
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: esp32_sensor_node
+          fetch-depth: 0  # tools/version.py names the firmware with git describe
+
+      - uses: actions/checkout@v4
+        with:
+          repository: sjfaustino/esp32_sensors2onvif
+          ref: initial-firmware  # the hub's working branch; main once that is merged
+          path: esp32_sensors2onvif
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('esp32_sensor_node/platformio.ini', 'esp32_sensors2onvif/platformio.ini') }}
+
+      - name: Install PlatformIO and ffmpeg
+        run: |
+          pip install platformio cryptography
+          choco install ffmpeg --no-progress -y
+
+      - name: C++ style
+        run: |
+          pip install clang-format==19.1.7
+          clang-format --dry-run --Werror $(git ls-files '*.cpp' '*.h')
+
+      - name: Unit tests
+        run: pio test -e native
+
+      - name: Firmware for both boards
+        run: pio run -e esp32c6 -e esp32dev
+
+      - name: The node's messages against the hub's PC build
+        run: |
+          pio run -e sim
+          pio run -e host -d ../esp32_sensors2onvif
+          python tools/hub_check.py
