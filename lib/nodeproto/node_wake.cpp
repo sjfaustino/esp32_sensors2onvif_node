@@ -8,9 +8,7 @@ uint8_t nwBatteryPercent(const NwConfig& c, int mv) {
   return (uint8_t)((mv - c.emptyMv) * 100 / (c.fullMv - c.emptyMv));
 }
 
-uint32_t nwReportEveryS(const NwKept& k, const NwConfig& c) {
-  return (k.hubEveryS ? k.hubEveryS : c.reportEveryS) * (k.saving ? c.savingSlower : 1);
-}
+uint32_t nwReportEveryS(const NwKept& k, const NwConfig& c) { return (k.hubEveryS ? k.hubEveryS : c.reportEveryS) * (k.saving ? c.savingSlower : 1); }
 
 static uint32_t repeatS(const NwKept& k, const NwConfig& c) { return k.hubRepeatS ? k.hubRepeatS : c.repeatS; }
 
@@ -89,8 +87,10 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     bool ok = b.send(r, h);
     if (!ok) return false;
     heardFromHub(k, b, h);
-    if (h.prove) prove[input] = true;
-    else prove[input] = false;
+    if (h.prove)
+      prove[input] = true;
+    else
+      prove[input] = false;
     return true;
   };
   auto inputIndex = [&](uint8_t number) {

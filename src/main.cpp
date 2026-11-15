@@ -246,7 +246,8 @@ static void startRadio() {
 static bool readAnswer(const Heard& h, uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_LEN], uint8_t key[S2O_NODE_KEY_LEN]) {
   if (!s2oReadAnswer(h.data, h.len, state, channel, hubPublic)) return false;
   if (state != S2O_PAIRED) return true;  // waiting for approval: nothing to check yet
-  return s2oNodeKey(pairing.nodePrivate, hubPublic, hubPublic, pairing.nodePublic, key) && s2oSignatureOk({key, S2O_NODE_KEY_LEN}, myMac, h.data, h.len);
+  return s2oNodeKey(pairing.nodePrivate, hubPublic, hubPublic, pairing.nodePublic, key) &&
+         s2oSignatureOk({key, S2O_NODE_KEY_LEN}, myMac, h.data, h.len);
 }
 
 // Says hello on each channel in turn and returns the first answer that is good: from the hub it paired with, when
@@ -304,7 +305,8 @@ static bool confirms(const Heard& h, const S2oReport& r, S2oForNode& out) {
   uint8_t body[S2O_CONFIRMATION_BODY];
   int n = s2oOpen(nodeKey(), myMac, h.data, h.len, true, body, sizeof(body));
   if (n > 0) return s2oReadConfirmation(body, n, r, out);
-  return h.len == S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey(), myMac, h.data, h.len) && s2oReadConfirmation(h.data, S2O_CONFIRMATION_BODY, r, out);
+  return h.len == S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey(), myMac, h.data, h.len) &&
+         s2oReadConfirmation(h.data, S2O_CONFIRMATION_BODY, r, out);
 }
 
 // ---- the LED, for the walk test ----

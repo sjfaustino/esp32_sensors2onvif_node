@@ -24,9 +24,9 @@
 // such as 1 MOhm and 1 MOhm with 100 nF across the lower one: the divider draws current all the time, 2 uA so, against
 // 21 uA with two of 100 kOhm, while the chip sleeps on some 10.
 #define BATTERY_PIN -1
-#define BATTERY_DIVIDER 2.0f         // battery voltage over pin voltage
-#define BATTERY_EMPTY_MV 3300        // a lithium cell, such as an 18650: 0% here
-#define BATTERY_FULL_MV 4200         // and 100% here
+#define BATTERY_DIVIDER 2.0f   // battery voltage over pin voltage
+#define BATTERY_EMPTY_MV 3300  // a lithium cell, such as an 18650: 0% here
+#define BATTERY_FULL_MV 4200   // and 100% here
 // Below BATTERY_STOP_MV the radio's surge could restart the chip again and again, so the node sends a last report, then
 // only checks the battery every BATTERY_CHECK_S, watching nothing, until it is back at BATTERY_RESUME_MV: a solar panel
 // brings it back by itself. The hub reports it silent meanwhile.

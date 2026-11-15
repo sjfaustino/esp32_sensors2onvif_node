@@ -35,6 +35,9 @@ A sensor that needs more than an output pin, such as a laser distance sensor set
 
 ## Building and flashing
 
+The messages come from the hub's project, which must be checked out beside this one, as `../esp32_sensors2onvif`:
+every build takes `lib/s2o_proto` from there, so the node and the hub always speak the same messages.
+
 ```
 pio run -e esp32c6 -t upload      # or -e esp32dev
 pio device monitor
@@ -86,6 +89,9 @@ minutes, it sleeps until it is reset.
   the hub's next confirmation.
 - **Every report is sealed,** so someone listening cannot read which input fired, whether it is on, or the battery level.
   They can still see that the node sent something.
+- **Every report carries the hub's last number,** from the confirmation before, so the hub can tell it from a recording
+  played back to keep a stolen node looking alive. After the node or the hub lost power the number is gone; the hub then
+  asks for proof, and the node reports once more with the new number.
 - **Its clock:** asleep, the chip keeps time on an oscillator that can be some percent off, which would make the time of
   an alert kept for hours minutes wrong. Each confirmation carries the hub's time, and over 10 minutes or more between two
   of them the node learns how fast its clock runs. It then scales the ages it sends and the time it sleeps between
@@ -113,8 +119,9 @@ minutes, it sleeps until it is reset.
 ## Tests
 
 ```
-pio test -e native                                   # the messages, against values worked out from the hub's README,
-                                                     # and the alert queue, retries, battery and clock rules
+pio test -e native                                   # the messages, against values worked out from the hub's README;
+                                                     # the alert queue, retries, battery and clock rules; and whole
+                                                     # wakes on a pretend board
 pio run -e sim                                       # the node's message code as a PC program
 pio run -e host -d ../esp32_sensors2onvif            # the hub's PC build
 pio run -e esp32c6                                   # optional: hub_check fetches this firmware through the hub
@@ -122,5 +129,6 @@ python tools/hub_check.py                            # the two together: pairing
                                                      # what comes with it, the info, and an update
 ```
 
-`lib/nodeproto` holds the messages, and in `node_rules.h` the decisions that need no hardware. `np_x25519` and `np_sha1` are copied from the hub's `lib/sensorcam`; keep them the
-same as there.
+`src/main.cpp` is the board: pins, radio, flash, LED, sleep and updates. What to do on each wake is decided in
+`lib/nodeproto/node_wake.cpp`, behind the `NwBoard` interface, so the tests run it on a pretend board; the small rules
+it uses are in `node_rules.h`. The C++ follows the hub's `.clang-format`.

@@ -235,13 +235,13 @@ static void saving_has_a_gap() {
 static void the_clock_learns_its_rate() {
   NpClock c = {};
   TEST_ASSERT_EQUAL(0, (int)c.hubNow(100));  // the hub has not said yet
-  TEST_ASSERT_EQUAL(3600, c.real(3600));      // and the rate is taken as right
+  TEST_ASSERT_EQUAL(3600, c.real(3600));     // and the rate is taken as right
   c.sync(1000, 1800000000);
   c.sync(1300, 1800000300);  // too soon to measure
   TEST_ASSERT_EQUAL(0, (int)(c.rate * 1000));
   c.sync(1000 + 7200, 1800000000 + 7560);  // the node's clock runs 5% slow
   TEST_ASSERT_EQUAL(1050, (int)(c.rate * 1000 + 0.5));
-  TEST_ASSERT_EQUAL(3780, c.real(3600));  // an alert an hour old by the node's clock is 63 minutes old
+  TEST_ASSERT_EQUAL(3780, c.real(3600));              // an alert an hour old by the node's clock is 63 minutes old
   TEST_ASSERT_EQUAL(6857, (int)c.nodeSeconds(7200));  // and two hours by the hub's are fewer seconds on the node's
   TEST_ASSERT_EQUAL(1800007560 + 1050, (int)c.hubNow(1000 + 7200 + 1000));
   c.sync(9000, 1900000000);  // the hub's clock was set anew: start measuring again, keeping the rate

@@ -104,7 +104,8 @@ int main() {
       bool ok = parseHex(a, d, sizeof(d), n);
       int opened = ok ? s2oOpen(nodeKey, mac, d, (int)n, true, body, sizeof(body)) : 0;
       ok = ok && (opened > 0 ? s2oReadConfirmation(body, opened, r, h)
-                             : n == (size_t)S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey, mac, d, (int)n) && s2oReadConfirmation(d, S2O_CONFIRMATION_BODY, r, h));
+                             : n == (size_t)S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey, mac, d, (int)n) &&
+                                   s2oReadConfirmation(d, S2O_CONFIRMATION_BODY, r, h));
       if (ok)
         printf("ok %u %u %u %u %u %u %u\n", (unsigned)h.hubTime, (unsigned)h.everyS, (unsigned)h.repeatS, (unsigned)h.walkUntil, h.update ? 1u : 0u,
                h.prove ? 1u : 0u, (unsigned)h.fresh);
