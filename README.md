@@ -10,10 +10,12 @@ pairing over the radio, sleep and wake, range and battery life wait for the firs
 
 ## What it needs
 
-- An ESP32-C6, the main target, or a classic ESP32. Choose a board with low sleep current: no USB-serial chip or power
+- An ESP32-C6, the main target, an ESP32-C3 SuperMini, which costs about as much as an ESP8266 board, or a classic
+  ESP32. Choose a board with low sleep current: no USB-serial chip or power
   LED that stays on, and a regulator with a low quiescent current.
 - A sensor with an output that is on while it detects, such as a radar's OUT pin or a distance sensor's interrupt, on a
-  pin that can wake the chip: GPIO 0 to 7 on a C6, an RTC pin on a classic ESP32.
+  pin that can wake the chip: GPIO 0 to 7 on a C6, GPIO 0 to 5 but not 2 on a C3 (3 unless changed), an RTC pin on a
+  classic ESP32.
 - Optionally the battery, through a divider into an ADC pin, so the hub can show its charge. Use 1 MOhm and 1 MOhm,
   with 100 nF across the lower one: a divider draws current all the time, and two of 100 kOhm would use more than the
   sleeping chip.
@@ -39,11 +41,11 @@ The messages come from the hub's project, which must be checked out beside this 
 every build takes `lib/s2o_proto` from there, so the node and the hub always speak the same messages.
 
 ```
-pio run -e esp32c6 -t upload      # or -e esp32dev
+pio run -e esp32c6 -t upload      # or -e esp32c3, or -e esp32dev
 pio device monitor
 ```
 
-The first time, flash it over USB. After that, `.pio/build/esp32c6/firmware.bin` (or `esp32dev`) can go on the hub's
+The first time, flash it over USB. After that, `.pio/build/esp32c6/firmware.bin` (or `esp32c3`, or `esp32dev`) can go on the hub's
 Nodes and pairing page under **Node firmware**, and the nodes update themselves over the air.
 
 ## Pairing

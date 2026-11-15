@@ -317,7 +317,7 @@ static void led(uint8_t r, uint8_t g) {
 #if LED_RGB
   rgbLedWrite(LED_PIN, r, g, 0);
 #else
-  digitalWrite(LED_PIN, r || g ? HIGH : LOW);
+  digitalWrite(LED_PIN, (r || g) != LED_ACTIVE_LOW ? HIGH : LOW);
 #endif
 #endif
 }
@@ -342,7 +342,11 @@ static void sleepMs(uint64_t ms, bool wakeOnInputs) {
     if (in.activeHigh) high |= 1ULL << in.pin;
   }
   if (mask) {
-#if CONFIG_IDF_TARGET_ESP32
+#if CONFIG_IDF_TARGET_ESP32C3
+    // An ESP32-C3 has no ext1, but wakes on its GPIO 0 to 5 each its own way.
+    if (high) esp_deep_sleep_enable_gpio_wakeup(high, ESP_GPIO_WAKEUP_GPIO_HIGH);
+    if (mask & ~high) esp_deep_sleep_enable_gpio_wakeup(mask & ~high, ESP_GPIO_WAKEUP_GPIO_LOW);
+#elif CONFIG_IDF_TARGET_ESP32
     // Every pin the same way; the #error above makes sure they are, or that there is just one.
     esp_sleep_enable_ext1_wakeup_io(mask, high ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ALL_LOW);
 #else
@@ -592,6 +596,7 @@ void setup() {
   for (const Input& in : INPUTS) pinMode(in.pin, INPUT);
   pinMode(FORGET_BUTTON_PIN, INPUT_PULLUP);
 #if LED_PIN >= 0 && !LED_RGB
+  digitalWrite(LED_PIN, LED_ACTIVE_LOW ? HIGH : LOW);  // off before it drives the pin, so it does not flash at each wake
   pinMode(LED_PIN, OUTPUT);
 #endif
   const NwConfig config = makeConfig();

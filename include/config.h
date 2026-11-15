@@ -6,9 +6,13 @@
 #include "sensors.h"  // after SENSOR, which it reads
 
 // The sensor's output, which is on while it detects something: a radar's OUT pin, or a distance sensor's interrupt.
-// It must be a pin that can wake the chip from deep sleep: GPIO 0 to 7 on an ESP32-C6; an RTC pin (such as 4, 13, 25,
-// 26, 27, 32 to 39) on a classic ESP32.
+// It must be a pin that can wake the chip from deep sleep: GPIO 0 to 7 on an ESP32-C6; GPIO 0 to 5 on an ESP32-C3, but
+// not 2, which the C3 reads when it starts; an RTC pin (such as 4, 13, 25, 26, 27, 32 to 39) on a classic ESP32.
+#if CONFIG_IDF_TARGET_ESP32C3
+#define SENSOR_PIN 3
+#else
 #define SENSOR_PIN 2
+#endif
 
 #define INPUT_NUMBER 1  // this sensor's input on the node, as the hub lists it
 
@@ -20,9 +24,9 @@
 #define TAMPER_PIN -1
 #define TAMPER_INPUT (INPUT_NUMBER + 1)
 
-// The battery, through a divider into an ADC pin; -1 for none, which reports the battery as unknown. Use large resistors,
-// such as 1 MOhm and 1 MOhm with 100 nF across the lower one: the divider draws current all the time, 2 uA so, against
-// 21 uA with two of 100 kOhm, while the chip sleeps on some 10.
+// The battery, through a divider into an ADC pin (GPIO 0 to 4 on an ESP32-C3); -1 for none, which reports the battery
+// as unknown. Use large resistors, such as 1 MOhm and 1 MOhm with 100 nF across the lower one: the divider draws current
+// all the time, 2 uA so, against 21 uA with two of 100 kOhm, while the chip sleeps on some 10.
 #define BATTERY_PIN -1
 #define BATTERY_DIVIDER 2.0f   // battery voltage over pin voltage
 #define BATTERY_EMPTY_MV 3300  // a lithium cell, such as an 18650: 0% here
@@ -58,10 +62,17 @@
 // Walk test: for WALK_TEST_S after power-up, the LED blinks after each alert the hub confirms, 3 times for a strong
 // signal, 2 for a fair one, 1 for a weak one, and stays on for a second when the hub did not confirm it. After that the
 // LED stays off, to save the battery and not give the node away. LED_PIN -1 for none; LED_RGB 1 for an RGB LED such as
-// the ESP32-C6 DevKit's, which then shows green, yellow or red.
+// the ESP32-C6 DevKit's, which then shows green, yellow or red; LED_ACTIVE_LOW 1 for a plain LED that is lit by a low
+// pin, such as the ESP32-C3 SuperMini's blue one.
+#define LED_ACTIVE_LOW 0
 #if CONFIG_IDF_TARGET_ESP32C6
 #define LED_PIN 8
 #define LED_RGB 1
+#elif CONFIG_IDF_TARGET_ESP32C3
+#define LED_PIN 8
+#define LED_RGB 0
+#undef LED_ACTIVE_LOW
+#define LED_ACTIVE_LOW 1
 #else
 #define LED_PIN -1  // the classic DevKit's LED is on GPIO 2, the sensor's pin here
 #define LED_RGB 0
@@ -75,7 +86,7 @@
 #define SELF_TRIGGER_TEST 0
 
 // Held down while the node starts, this button makes it forget the hub and pair again: the BOOT button on most boards.
-#if CONFIG_IDF_TARGET_ESP32C6
+#if CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32C3
 #define FORGET_BUTTON_PIN 9
 #else
 #define FORGET_BUTTON_PIN 0

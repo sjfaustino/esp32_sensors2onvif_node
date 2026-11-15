@@ -1,4 +1,4 @@
-# Runs the unit tests, builds the firmware for both boards, and checks the node's messages against the hub's PC build,
+# Runs the unit tests, builds the firmware for each board, and checks the node's messages against the hub's PC build,
 # on each push. The messages come from the hub's project (lib/s2o_proto), so that is checked out beside this one, as
 # on a PC. Windows, because the hub's PC build links Winsock.
 name: Checks
@@ -50,8 +50,8 @@ jobs:
       - name: Unit tests
         run: pio test -e native
 
-      - name: Firmware for both boards
-        run: pio run -e esp32c6 -e esp32dev
+      - name: Firmware for each board
+        run: pio run -e esp32c6 -e esp32c3 -e esp32dev
 
       - name: The node's messages against the hub's PC build
         run: |
