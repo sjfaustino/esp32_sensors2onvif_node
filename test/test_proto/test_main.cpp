@@ -440,6 +440,22 @@ static void a_walk_test_shows_each_alert() {
   TEST_ASSERT_EQUAL(1, w.b.signals);
 }
 
+static void an_update_of_the_same_version_is_not_fetched() {
+  const uint8_t same[] = {'1', '.', '2'}, other[] = {'1', '.', '3'}, longer[] = {'1', '.', '2', '1'};
+  TEST_ASSERT_TRUE(npSameVersion(same, 3, "1.2"));
+  TEST_ASSERT_FALSE(npSameVersion(other, 3, "1.2"));
+  TEST_ASSERT_FALSE(npSameVersion(longer, 4, "1.2"));
+  TEST_ASSERT_FALSE(npSameVersion(same, 2, "1.2"));
+}
+
+static void waits_end_and_never_wrap() {
+  TEST_ASSERT_EQUAL_UINT32(300, npTimeLeft(1000, 300, 1000));
+  TEST_ASSERT_EQUAL_UINT32(1, npTimeLeft(1000, 300, 1299));
+  TEST_ASSERT_EQUAL_UINT32(0, npTimeLeft(1000, 300, 1300));
+  TEST_ASSERT_EQUAL_UINT32(0, npTimeLeft(1000, 300, 1301));                  // the tick between a check and the sum: over, not 49 days
+  TEST_ASSERT_EQUAL_UINT32(100, npTimeLeft(0xFFFFFFC0u, 300, 0x00000088u));  // across the clock's wrap
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(keys_and_fingerprint);
@@ -451,6 +467,8 @@ int main() {
   RUN_TEST(firmware_parts);
   RUN_TEST(alert_queue_keeps_each_alert_in_order);
   RUN_TEST(retries_back_off_to_a_limit);
+  RUN_TEST(an_update_of_the_same_version_is_not_fetched);
+  RUN_TEST(waits_end_and_never_wrap);
   RUN_TEST(saving_has_a_gap);
   RUN_TEST(the_clock_learns_its_rate);
   RUN_TEST(an_alert_goes_out_at_once_and_echoes_the_hubs_number);

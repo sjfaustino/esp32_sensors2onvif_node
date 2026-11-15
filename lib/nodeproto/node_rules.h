@@ -27,6 +27,25 @@ struct NpQueue {
   }
 };
 
+// Whether the update the hub describes is the version this firmware already is. The hub offers an update only to a
+// node running another version, but it learns the version from node info, which someone could record and play back
+// later: without this check, each playback would have the node fetch its own firmware again, awake for a minute.
+inline bool npSameVersion(const uint8_t* described, int len, const char* mine) {
+  int n = 0;
+  while (mine[n]) n++;
+  if (len != n) return false;
+  for (int i = 0; i < n; i++)
+    if (described[i] != (uint8_t)mine[i]) return false;
+  return true;
+}
+
+// The milliseconds left of a wait that began at start, 0 once it is over. One reading of the clock, so the time left
+// cannot wrap round to 49 days when the clock ticks between a check and the sum.
+inline uint32_t npTimeLeft(uint32_t start, uint32_t wait, uint32_t now) {
+  uint32_t gone = now - start;
+  return gone < wait ? wait - gone : 0;
+}
+
 // The wait before the next try while the hub does not confirm: first, then twice as long each time, up to most.
 // 0 once the hub confirms.
 inline uint32_t npNextRetry(bool confirmed, uint32_t current, uint32_t first, uint32_t most) {

@@ -398,9 +398,9 @@ class Board : public NwBoard {
       for (int i = 0; i < SEND_TRIES; i++) {
         clearHeard();
         esp_now_send(pairing.hubMac, message, len);
-        uint32_t start = ::millis();
+        uint32_t start = ::millis(), left;
         Heard h;
-        while (::millis() - start < CONFIRM_WAIT_MS && takeHeard(CONFIRM_WAIT_MS - (::millis() - start), h))
+        while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
           if (confirms(h, r, out)) return true;
       }
       // No confirmation: the router may have moved the hub to another channel.
@@ -492,9 +492,9 @@ void Board::updateFirmware(NwKept& k) {
     clearHeard();
     esp_now_send(pairing.hubMac, ask, sizeof(ask));
     bool progress = false;
-    uint32_t askedAt = ::millis();
+    uint32_t askedAt = ::millis(), left;
     Heard h;
-    while (!failed && !stop && ::millis() - askedAt < PART_WAIT_MS && takeHeard(PART_WAIT_MS - (::millis() - askedAt), h)) {
+    while (!failed && !stop && (left = npTimeLeft(askedAt, PART_WAIT_MS, ::millis())) > 0 && takeHeard(left, h)) {
       S2oPart part;
       if (memcmp(h.from, pairing.hubMac, 6) != 0 || !s2oReadPart(h.data, h.len, part) || !s2oSignatureOk(nodeKey(), myMac, h.data, h.len)) continue;
       if (part.offset == S2O_DESCRIBE) {
@@ -505,8 +505,9 @@ void Board::updateFirmware(NwKept& k) {
         image = part.image;
         size = part.size;
         Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)size);
-        if (image == k.refused || (image == k.failedImage && k.failures >= UPDATE_TRIES) || size > target->size) {
-          Serial.println("Not taken: it was undone or failed before, or it does not fit.");
+        if (npSameVersion(part.data, part.len, VERSION) || image == k.refused || (image == k.failedImage && k.failures >= UPDATE_TRIES) ||
+            size > target->size) {
+          Serial.println("Not taken: it is this version, it was undone or failed before, or it does not fit.");
           k.updateReady = false;
           stop = true;
           break;
