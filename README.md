@@ -14,10 +14,13 @@ pairing over the radio, sleep and wake, range and battery life wait for the firs
   LED that stays on, and a regulator with a low quiescent current.
 - A sensor with an output that is on while it detects, such as a radar's OUT pin or a distance sensor's interrupt, on a
   pin that can wake the chip: GPIO 0 to 7 on a C6, an RTC pin on a classic ESP32.
-- Optionally the battery, through a divider into an ADC pin, so the hub can show its charge.
+- Optionally the battery, through a divider into an ADC pin, so the hub can show its charge. Use 1 MOhm and 1 MOhm,
+  with 100 nF across the lower one: a divider draws current all the time, and two of 100 kOhm would use more than the
+  sleeping chip.
+- Optionally a tamper switch, reported to the hub as a second input: see below.
 
-Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, how often it reports, and
-when it saves its battery. The firmware version is the git commit it was built from, as the hub's is.
+Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, how often it reports and
+retries, when it saves or stops for its battery, the tamper switch, the LED and the walk test. The firmware version is the git commit it was built from, as the hub's is.
 Each kind is a profile in `include/sensors.h`, which sets its pin's active level and how long it needs to settle after
 power-up, and says how to power and mount it:
 
@@ -48,30 +51,53 @@ pio device monitor
 Hold the BOOT button while the node starts to make it forget the hub and pair again. If no hub approves it within 10
 minutes, it sleeps until it is reset.
 
+## Installing it
+
+- **Tamper switch.** Set `TAMPER_PIN`. Wire a switch that is closed while the case is shut and the node is on the wall,
+  from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the node off the wall or
+  cutting the wire is an alert on the next input, 2 unless set. Pair the node after adding it, so the hub makes that
+  input; name it "tamper" on the hub's Sensors page and leave it a perimeter sensor, so it alerts in every armed mode.
+- **Walk test.** For 10 minutes after power-up, the LED blinks after each alert the hub confirms: 3 times for a strong
+  signal, 2 for a fair one, 1 for a weak one, in green, yellow or red on an RGB LED. It stays on for a second when the
+  hub did not confirm. Walk past the sensor from where an intruder would come, and move the node until it is 3 blinks.
+  After that the LED stays off.
+- **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
+  the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
+  each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test
+  again. It sends far more than in use, so a node that passes is safe. Set it back to 0 afterwards.
+
 ## What it does each time it wakes
 
 - **The sensor fired:** it sends an alert, again with the same report number every 300 ms until the hub confirms it. If
   five tries go unanswered it looks for the hub on every channel, trusting only the hub it paired with, and tries again.
 - **The sensor stays on:** it cannot wake the node again while on, so a timer wakes it every 5 seconds to report again,
   which keeps the hub's alert going.
-- **No confirmation at all:** the alert is kept through sleep and sent again 30 seconds later, with how long ago it
-  happened, so the hub files it as a past event.
-- **Nothing happened:** every 2 hours it reports that it is alive.
+- **No confirmation at all:** the alert is kept through sleep, with its time, and tried again 30 seconds later, then
+  after twice as long each time, up to 10 minutes, so a hub that is down for a day does not empty the battery. Up to 8
+  alerts are kept, each sent with how long ago it happened, oldest first, so the hub files each as a past event at its
+  own time. A new alert is still sent at once.
+- **Nothing happened:** every 2 hours it reports that it is alive, for each of its inputs.
 - **With each of those reports, and at power-up,** it tells the hub how often it reports, its sensor and its firmware
   version. The hub's ESP-NOW page shows them, and the hub sets **Report this node silent after** from the report time
   by itself; set it on the hub's Sensors page to choose another.
 - **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 6 hours, and the hub
   shows it is saving its battery and waits longer before calling it silent. Alerts go as always. It stops at 30%.
   This needs `BATTERY_PIN`.
+- **The battery is nearly flat,** below 3.2 V: the radio's surge could restart the chip again and again, so it sends a
+  last report and then only checks the battery each hour, watching nothing, until it is back at 3.4 V. A solar panel
+  brings it back by itself; the hub reports it silent meanwhile.
+- **Anything hangs,** such as the radio starting: after 30 seconds awake it goes back to sleep and tries again, rather
+  than empty its battery awake.
 
 ## Tests
 
 ```
-pio test -e native                                   # the messages, against values worked out from the hub's README
+pio test -e native                                   # the messages, against values worked out from the hub's README,
+                                                     # and the alert queue, retries and battery rules
 pio run -e sim                                       # the node's message code as a PC program
 pio run -e host -d ../esp32_sensors2onvif            # the hub's PC build
 python tools/hub_check.py                            # the two together: pairing, an alert, its confirmation, the info
 ```
 
-`lib/nodeproto` holds the messages. `np_x25519` and `np_sha1` are copied from the hub's `lib/sensorcam`; keep them the
+`lib/nodeproto` holds the messages, and in `node_rules.h` the decisions that need no hardware. `np_x25519` and `np_sha1` are copied from the hub's `lib/sensorcam`; keep them the
 same as there.

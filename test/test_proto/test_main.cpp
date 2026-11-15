@@ -5,6 +5,7 @@
 #include <string.h>
 #include <string>
 #include "node_proto.h"
+#include "node_rules.h"
 
 static const uint8_t MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x55};
 
@@ -109,8 +110,50 @@ static void info() {
   TEST_ASSERT_EQUAL(NP_INFO_TEXT_MAX, m[6]);  // cut to what the hub takes
 }
 
+static void alert_queue_keeps_each_alert_in_order() {
+  NpQueue<3> q = {};
+  q.add(1, 10, 100);
+  q.add(2, 11, 105);
+  q.add(1, 12, 110);
+  TEST_ASSERT_EQUAL(3, q.count);
+  q.add(1, 13, 120);  // full: the newest stands for it, with its time, so the latest alert still reaches the hub
+  TEST_ASSERT_EQUAL(3, q.count);
+  TEST_ASSERT_EQUAL(13, q.items[2].counter);
+  TEST_ASSERT_EQUAL(120, (int)q.items[2].at);
+  q.dropOldest();
+  TEST_ASSERT_EQUAL(2, q.count);
+  TEST_ASSERT_EQUAL(2, q.items[0].input);
+  TEST_ASSERT_EQUAL(11, q.items[0].counter);
+  q.dropOldest();
+  q.dropOldest();
+  q.dropOldest();  // empty already: stays empty
+  TEST_ASSERT_EQUAL(0, q.count);
+}
+
+static void retries_back_off_to_a_limit() {
+  uint32_t s = 0;
+  const uint32_t expected[] = {30, 60, 120, 240, 480, 600, 600};
+  for (uint32_t e : expected) {
+    s = npNextRetry(false, s, 30, 600);
+    TEST_ASSERT_EQUAL(e, s);
+  }
+  TEST_ASSERT_EQUAL(0, npNextRetry(true, s, 30, 600));
+}
+
+static void saving_has_a_gap() {
+  TEST_ASSERT_FALSE(npSaving(false, 25, 20, 30));
+  TEST_ASSERT_TRUE(npSaving(false, 20, 20, 30));
+  TEST_ASSERT_TRUE(npSaving(true, 25, 20, 30));   // between the two: as it was
+  TEST_ASSERT_FALSE(npSaving(true, 30, 20, 30));
+  TEST_ASSERT_TRUE(npSaving(true, 0xFF, 20, 30));  // unknown: as it was
+  TEST_ASSERT_FALSE(npSaving(false, 0xFF, 20, 30));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(alert_queue_keeps_each_alert_in_order);
+  RUN_TEST(retries_back_off_to_a_limit);
+  RUN_TEST(saving_has_a_gap);
   RUN_TEST(keys_and_fingerprint);
   RUN_TEST(hello);
   RUN_TEST(answers);

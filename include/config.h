@@ -12,28 +12,70 @@
 
 #define INPUT_NUMBER 1  // this sensor's input on the node, as the hub lists it
 
-// The battery, through a divider into an ADC pin; -1 for none, which reports the battery as unknown.
+// A tamper switch, reported as its own input: -1 for none. Wire a switch that is closed while the case is shut and the
+// node is on the wall, from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the
+// node off the wall or cutting the wire lets the pin go high, which is an alert. The resistor costs 3 uA while closed;
+// the chip's own pull-up would cost some 70. A pin that can wake the chip, as for the sensor. On a classic ESP32 it
+// needs a sensor whose output goes high, as both must wake the chip the same way.
+#define TAMPER_PIN -1
+#define TAMPER_INPUT (INPUT_NUMBER + 1)
+
+// The battery, through a divider into an ADC pin; -1 for none, which reports the battery as unknown. Use large resistors,
+// such as 1 MOhm and 1 MOhm with 100 nF across the lower one: the divider draws current all the time, 2 uA so, against
+// 21 uA with two of 100 kOhm, while the chip sleeps on some 10.
 #define BATTERY_PIN -1
 #define BATTERY_DIVIDER 2.0f         // battery voltage over pin voltage
 #define BATTERY_EMPTY_MV 3300        // a lithium cell, such as an 18650: 0% here
 #define BATTERY_FULL_MV 4200         // and 100% here
+// Below BATTERY_STOP_MV the radio's surge could restart the chip again and again, so the node sends a last report, then
+// only checks the battery every BATTERY_CHECK_S, watching nothing, until it is back at BATTERY_RESUME_MV: a solar panel
+// brings it back by itself. The hub reports it silent meanwhile.
+#define BATTERY_STOP_MV 3200
+#define BATTERY_RESUME_MV 3400
+#define BATTERY_CHECK_S 3600
 
-// How often the node reports with nothing to report, so the hub can tell it is alive. Set the node's "Report this node
-// silent after" on the hub a little longer than this.
+// How often the node reports with nothing to report, so the hub can tell it is alive. The node tells the hub this time,
+// so the hub's "Report this node silent after" follows it unless set there.
 #define REPORT_EVERY_S (2 * 3600)
-// The node tells the hub this time, so the hub's "Report this node silent after" follows it unless set there.
 // While the sensor stays on, the node reports again this often, so the hub's alert goes on. Below the hub's alert time,
 // 10 seconds unless set for the sensor.
 #define ACTIVE_REPEAT_S 5
-// An alert the hub has not confirmed is kept and tried again after this long.
+// A report the hub has not confirmed is tried again after RETRY_AFTER_S, then after twice as long each time, up to
+// RETRY_MAX_S, so a hub that is down for a day does not empty the battery. A new alert is still sent at once.
 #define RETRY_AFTER_S 30
+#define RETRY_MAX_S 600
+// Alerts kept while the hub cannot be reached, each with its own time, sent oldest first. When full, the newest stands
+// for any later ones.
+#define ALERT_QUEUE 8
 // Saving the battery: at or below SAVING_BELOW_PERCENT the node reports that it is alive SAVING_SLOWER times less often,
 // and tells the hub, until the battery is back at SAVING_UNTIL_PERCENT. Alerts are sent as always. Only with BATTERY_PIN.
 #define SAVING_BELOW_PERCENT 20
 #define SAVING_UNTIL_PERCENT 30
 #define SAVING_SLOWER 3
+// Awake longer than this, something has hung, such as the radio starting: the node goes back to sleep and tries again
+// later, rather than empty its battery awake. Not while pairing or waiting for the sensor to settle.
+#define AWAKE_MAX_S 30
 // Pairing: how long the node keeps saying hello at its first start before it sleeps until it is reset.
 #define PAIRING_FOR_S 600
+
+// Walk test: for WALK_TEST_S after power-up, the LED blinks after each alert the hub confirms, 3 times for a strong
+// signal, 2 for a fair one, 1 for a weak one, and stays on for a second when the hub did not confirm it. After that the
+// LED stays off, to save the battery and not give the node away. LED_PIN -1 for none; LED_RGB 1 for an RGB LED such as
+// the ESP32-C6 DevKit's, which then shows green, yellow or red.
+#if CONFIG_IDF_TARGET_ESP32C6
+#define LED_PIN 8
+#define LED_RGB 1
+#else
+#define LED_PIN -1  // the classic DevKit's LED is on GPIO 2, the sensor's pin here
+#define LED_RGB 0
+#endif
+#define WALK_TEST_S 600
+
+// Set to 1 for a bench test of whether the node's own radio sets its sensor off, which an RCWL-0516 can: the node then
+// does nothing else, but takes turns of a minute with the radio quiet and a minute sending all the time, and prints how
+// often the sensor fired in each. Keep everyone out of the sensor's range meanwhile. Far more sending than in use, so a
+// node that passes is safe.
+#define SELF_TRIGGER_TEST 0
 
 // Held down while the node starts, this button makes it forget the hub and pair again: the BOOT button on most boards.
 #if CONFIG_IDF_TARGET_ESP32C6
