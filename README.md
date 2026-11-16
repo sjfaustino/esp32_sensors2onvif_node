@@ -136,9 +136,11 @@ minutes, it sleeps until it is reset.
 - **Range station.** To find how far a node could reach from a hub with an external antenna, flash the `range_station`
   build to an ESP32-CAM (GPIO 0 to GND, reset, `pio run -e range_station -t upload`, then remove the link and reset),
   set its antenna resistor to the U.FL socket, fit a 2.4 GHz antenna, and power it from 5 V where the hub would be.
-  Build the node with `RANGE_TEST` 2. It pings the station on channel 1, paired or not, and shows both ends: the signal
-  it hears the station at, and after "stn" the signal the station heard it at. The station's red LED blinks at each
-  ping, and its serial console lists them. The hub ignores both kinds of message.
+  Build the node with `RANGE_TEST` 2. It pings the station on channel 1, paired or not, twice a second, in turn in
+  ESP-NOW's usual mode and in its Long Range mode (250 kbit/s, which reaches further), so one walk compares them. The
+  screen has a line for each, N for the usual and L for Long Range: the signal it hears the station at, then the signal
+  the station heard it at, or LOST; and below, how many of the last 10 of each were answered, and the time left. The
+  station's red LED blinks at each ping, and its serial console lists them. The hub ignores both kinds of message.
 - **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
   the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
   each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test

@@ -94,6 +94,7 @@
 // state, so nothing reaches the NVR that would not anyway. Set it back to 0 afterwards.
 // Set to 2 to test against a range station (the range_station build, such as on an ESP32-CAM with an external antenna)
 // instead of the hub: the node pings it on channel 1, paired or not, and also shows the signal the station heard it at.
+// It alternates ESP-NOW's usual mode and its Long Range mode, so one walk compares the two.
 #ifndef RANGE_TEST  // or from the build: set PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=1
 #define RANGE_TEST 0
 #endif

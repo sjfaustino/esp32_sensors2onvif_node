@@ -17,11 +17,14 @@ static const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static volatile bool pinged = false;
 static uint8_t pingFrom[6];
 static uint32_t pingNumber = 0;
+static bool pingLr = false;
 static int pingRssi = 0;
 
 static void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
   uint32_t number;
-  if (pinged || !rpReadPing(data, len, number)) return;
+  bool lr;
+  if (pinged || !rpReadPing(data, len, number, lr)) return;
+  pingLr = lr;
   memcpy(pingFrom, info->src_addr, 6);
   pingNumber = number;
   pingRssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
@@ -41,6 +44,7 @@ void setup() {
   memcpy(peer.peer_addr, BROADCAST, 6);
   peer.channel = 0;
   esp_now_add_peer(&peer);
+  rpAllowLongRange();
   esp_now_register_recv_cb(onReceive);
   Serial.printf("Range station on channel %d, address %s. Waiting for pings.\n", RP_CHANNEL, WiFi.macAddress().c_str());
 }
@@ -51,10 +55,11 @@ void loop() {
     return;
   }
   uint8_t answer[RP_ANSWER_LEN];
-  rpAnswer(pingNumber, (int8_t)pingRssi, answer);
+  rpAnswer(pingNumber, pingLr, (int8_t)pingRssi, answer);
+  rpSendMode(BROADCAST, pingLr);  // answered in the mode it came in
   esp_now_send(BROADCAST, answer, sizeof(answer));
-  Serial.printf("%02X:%02X:%02X:%02X:%02X:%02X ping %u heard at %d dBm\n", pingFrom[0], pingFrom[1], pingFrom[2], pingFrom[3], pingFrom[4],
-                pingFrom[5], (unsigned)pingNumber, pingRssi);
+  Serial.printf("%02X:%02X:%02X:%02X:%02X:%02X ping %u (%s) heard at %d dBm\n", pingFrom[0], pingFrom[1], pingFrom[2], pingFrom[3], pingFrom[4],
+                pingFrom[5], (unsigned)pingNumber, pingLr ? "Long Range" : "usual", pingRssi);
   pinged = false;
 #if STATION_LED >= 0
   digitalWrite(STATION_LED, LOW);

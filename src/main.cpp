@@ -103,13 +103,16 @@ static void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[15]) { s2oFi
 static U8G2_SSD1306_72X40_ER_F_HW_I2C screen(U8G2_R0, U8X8_PIN_NONE, /* clock */ 6, /* data */ 5);
 static bool screenOn = false;
 
+static void screenStart() {
+  if (screenOn) return;
+  Wire.begin(5, 6);
+  screen.begin();
+  screenOn = true;
+}
+
 // A large line and a small one below it: 72 by 40 dots holds little more.
 static void show(const char* big, const char* small) {
-  if (!screenOn) {
-    Wire.begin(5, 6);
-    screen.begin();
-    screenOn = true;
-  }
+  screenStart();
   screen.clearBuffer();
   screen.setFont(u8g2_font_9x15B_tr);
   screen.drawStr(0, 16, big);
@@ -122,12 +125,24 @@ static void show(const char* big, const char* small, const char* smaller) {
   screen.drawStr(0, 39, smaller);
   screen.sendBuffer();
 }
+// Two lines of the same middle size, to compare, and a small one below.
+[[maybe_unused]] static void showPair(const char* first, const char* second, const char* small) {
+  screenStart();
+  screen.clearBuffer();
+  screen.setFont(u8g2_font_7x13B_tr);
+  screen.drawStr(0, 12, first);
+  screen.drawStr(0, 26, second);
+  screen.setFont(u8g2_font_5x8_tr);
+  screen.drawStr(0, 39, small);
+  screen.sendBuffer();
+}
 static void screenOff() {
   if (screenOn) screen.setPowerSave(1);  // its own sleep, some microamps, so it does not drain the battery
 }
 #else
 static void show(const char*, const char*) {}
 static void show(const char*, const char*, const char*) {}
+[[maybe_unused]] static void showPair(const char*, const char*, const char*) {}
 static void screenOff() {}
 #endif
 
@@ -694,10 +709,12 @@ static bool pingHub(S2oForNode& out) {
   return false;
 }
 
-// One ping to the range station, and its answer: the signal it heard the ping at goes in theirs.
-static bool pingStation(uint32_t number, int& theirs) {
+// One ping to the range station in the usual mode or Long Range, and its answer: the signal it heard the ping at goes in
+// theirs.
+static bool pingStation(uint32_t number, bool lr, int& theirs) {
   uint8_t ping[RP_PING_LEN];
-  rpPing(number, ping);
+  rpPing(number, lr, ping);
+  rpSendMode(BROADCAST, lr);
   clearHeard();
   esp_now_send(BROADCAST, ping, sizeof(ping));
   uint32_t start = ::millis(), left;
@@ -707,8 +724,67 @@ static bool pingStation(uint32_t number, int& theirs) {
   return false;
 }
 
+// Against the range station: each second alternates the usual mode and Long Range, so one walk compares the two. The
+// screen shows a line for each, with the signal heard here and at the station, or LOST, and how many of the last 10
+// of that mode were answered.
+static void stationTest() {
+  Serial.printf("Range test for %d s against the station: the usual mode and Long Range in turn, twice a second.\n", RANGE_TEST_S);
+  setChannel(RP_CHANNEL);
+  uint8_t modesBefore = 0;
+  esp_wifi_get_protocol(WIFI_IF_STA, &modesBefore);
+  rpAllowLongRange();
+  bool last[2][10] = {};
+  int mine[2] = {0, 0}, theirs[2] = {0, 0};
+  bool ok[2] = {false, false};
+  for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
+    uint32_t at = millis();
+    int m = n % 2, round = n / 2;  // 0 the usual mode, 1 Long Range
+    ok[m] = pingStation(n, m == 1, theirs[m]);
+    mine[m] = heardRssi;
+    last[m][round % 10] = ok[m];
+    if (m == 1) {  // both done: show the pair
+      int answered[2] = {0, 0}, of = round < 10 ? round + 1 : 10;
+      for (int k = 0; k < 2; k++)
+        for (int i = 0; i < of; i++) answered[k] += last[k][i];
+      char line[2][16], left[20];
+      for (int k = 0; k < 2; k++) {
+        if (ok[k])
+          snprintf(line[k], sizeof(line[k]), "%c%d %d", k ? 'L' : 'N', mine[k], theirs[k]);
+        else
+          snprintf(line[k], sizeof(line[k]), "%c LOST", k ? 'L' : 'N');
+      }
+      uint32_t secondsLeft = RANGE_TEST_S - (millis() - started) / 1000;
+      snprintf(left, sizeof(left), "N%d L%d %u:%02u", answered[0], answered[1], (unsigned)(secondsLeft / 60), (unsigned)(secondsLeft % 60));
+      showPair(line[0], line[1], left);
+      Serial.printf("%4u: usual %s %d/%d, Long Range %s %d/%d\n", (unsigned)round, line[0], answered[0], of, line[1], answered[1], of);
+#if LED_PIN >= 0
+      // By the better of the two, so a node at the edge of the usual mode still shows Long Range reaching.
+      int best = ok[0] && ok[1] ? (mine[0] > mine[1] ? mine[0] : mine[1]) : ok[0] ? mine[0] : mine[1];
+      if (ok[0] || ok[1]) {
+        int blinks = best >= -67 ? 3 : best >= -80 ? 2 : 1;
+        for (int i = 0; i < blinks; i++) {
+          led(blinks == 3 ? 0 : 40, blinks == 1 ? 0 : 40);
+          delay(60);
+          led(0, 0);
+          delay(60);
+        }
+      }
+#endif
+    }
+    while (millis() - at < 500) delay(5);
+  }
+  rpSendMode(BROADCAST, false);
+  esp_wifi_set_protocol(WIFI_IF_STA, modesBefore);
+  Serial.println("Range test over; carrying on as usual.");
+  show("Done", "range test over");
+}
+
 static void rangeTest() {
   const bool station = RANGE_TEST == 2;
+  if (station) {
+    stationTest();
+    return;
+  }
   const char* other = station ? "station" : "hub";
   Serial.printf("Range test for %d s: one ping a second to the %s. Carry the node away until the LED goes red or quiet.\n", RANGE_TEST_S, other);
   if (station) {
@@ -722,9 +798,7 @@ static void rangeTest() {
     uint32_t at = millis();
     int theirs = 0;
     bool ok;
-    if (station) {
-      ok = pingStation(n, theirs);
-    } else {
+    {
       S2oForNode out;
       ok = pingHub(out);
       if (ok) kept.fresh = out.fresh;
