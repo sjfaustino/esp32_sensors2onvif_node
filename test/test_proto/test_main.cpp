@@ -260,7 +260,13 @@ struct FakeBoard : NwBoard {
   std::vector<S2oReport> sent;  // every report the hub confirmed
   int tries = 0, infos = 0, signals = 0, updates = 0, kept = 0, undone = 0;
   bool testing = false;
+  bool fired[NW_MAX_INPUTS] = {false};  // a pulse since last asked, as the board catches it
   bool inputOn(int i) override { return inputs[i]; }
+  bool inputFired(int i) override {
+    bool f = fired[i];
+    fired[i] = false;
+    return f;
+  }
   int64_t now() override { return clock; }
   uint32_t millis() override { return 180; }
   bool send(const S2oReport& r, S2oForNode& out) override {
@@ -456,6 +462,31 @@ static void waits_end_and_never_wrap() {
   TEST_ASSERT_EQUAL_UINT32(100, npTimeLeft(0xFFFFFFC0u, 300, 0x00000088u));  // across the clock's wrap
 }
 
+// A sensor whose pulse ended before the node read it, such as a vibration sensor: the pin that woke the chip still counts.
+static void a_pulse_too_short_to_see_is_still_an_alert() {
+  Wake w;
+  w.run(true);  // paired and quiet
+  w.b.sent.clear();
+  w.b.fired[0] = true;  // woke the chip, off again by the time the node looks
+  NwSleep s = w.run();
+  TEST_ASSERT_EQUAL(2, (int)w.b.sent.size());
+  TEST_ASSERT_TRUE(w.b.sent[0].active);   // the alert
+  TEST_ASSERT_FALSE(w.b.sent[1].active);  // and that it is off again, so the hub's alert can end
+  TEST_ASSERT_TRUE(s.wakeOnInputs);
+  // The same pulse is not reported twice.
+  w.b.sent.clear();
+  w.b.clock += 10;
+  w.run();
+  TEST_ASSERT_EQUAL(0, (int)w.b.sent.size());
+  // An input on now and caught coming on is one activation, not two.
+  w.b.fired[0] = w.b.inputs[0] = true;
+  w.b.clock += 10;
+  w.run();
+  int alerts = 0;
+  for (const S2oReport& r : w.b.sent) alerts += r.active;
+  TEST_ASSERT_EQUAL(1, alerts);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(keys_and_fingerprint);
@@ -481,5 +512,6 @@ int main() {
   RUN_TEST(an_update_only_with_nothing_else_to_do);
   RUN_TEST(a_new_firmware_is_kept_or_undone);
   RUN_TEST(a_walk_test_shows_each_alert);
+  RUN_TEST(a_pulse_too_short_to_see_is_still_an_alert);
   return UNITY_END();
 }

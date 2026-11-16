@@ -58,6 +58,9 @@ class NwBoard {
  public:
   virtual ~NwBoard() {}
   virtual bool inputOn(int i) = 0;
+  // True when the input came on at some moment since this was last asked, even if it is off again: a pulse shorter than
+  // the node takes to wake, or one while it was awake. Asking clears it.
+  virtual bool inputFired(int i) { return false; }
   virtual int64_t now() = 0;      // the node's own clock, in seconds
   virtual uint32_t millis() = 0;  // since the program started
   // Sends the report, sealed, until the hub confirms it, looking for the hub on other channels if need be. False when it

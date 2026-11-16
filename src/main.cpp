@@ -326,7 +326,48 @@ static void led(uint8_t r, uint8_t g) {
 
 static bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }
 
+// Pulses too short to still be on when the wake reads the inputs: the pin that woke the chip, and any input that came on
+// while it was awake, one bit per input. Kept through sleep in firedKept, for a pulse after the wake had read them.
+static uint32_t firedMask = 0;
+RTC_DATA_ATTR static uint32_t firedKept;
+static portMUX_TYPE firedLock = portMUX_INITIALIZER_UNLOCKED;
+
+static void IRAM_ATTR onInputEdge(void* arg) {
+  portENTER_CRITICAL_ISR(&firedLock);
+  firedMask |= 1u << (uint32_t)(uintptr_t)arg;
+  portEXIT_CRITICAL_ISR(&firedLock);
+}
+
+static bool takeFired(int i) {
+  portENTER_CRITICAL(&firedLock);
+  bool fired = firedMask & (1u << i);
+  firedMask &= ~(1u << i);
+  portEXIT_CRITICAL(&firedLock);
+  return fired;
+}
+
+// At the start of each wake: what woke the chip, then any input coming on from here, by an interrupt on its edge.
+static void watchInputs(bool firstStart) {
+  uint64_t woke = 0;
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+#if CONFIG_IDF_TARGET_ESP32C3
+  if (cause == ESP_SLEEP_WAKEUP_GPIO) woke = esp_sleep_get_gpio_wakeup_status();
+#else
+  if (cause == ESP_SLEEP_WAKEUP_EXT1) woke = esp_sleep_get_ext1_wakeup_status();
+#endif
+  uint32_t fired = firstStart ? 0 : firedKept;
+  firedKept = 0;
+  for (int i = 0; i < INPUT_COUNT; i++) {
+    if (woke & (1ULL << INPUTS[i].pin)) fired |= 1u << i;
+    attachInterruptArg(INPUTS[i].pin, onInputEdge, (void*)(uintptr_t)i, INPUTS[i].activeHigh ? RISING : FALLING);
+  }
+  portENTER_CRITICAL(&firedLock);
+  firedMask |= fired;
+  portEXIT_CRITICAL(&firedLock);
+}
+
 static bool anyInputOn() {
+  if (firedMask) return true;  // came on and went off again, during an update
   for (const Input& in : INPUTS)
     if (inputOn(in)) return true;
   return false;
@@ -334,6 +375,12 @@ static bool anyInputOn() {
 
 // Wakes on the timer, and on any input that is not on already: one that is would wake the chip at once.
 static void sleepMs(uint64_t ms, bool wakeOnInputs) {
+  for (const Input& in : INPUTS) detachInterrupt(in.pin);
+  // A pulse caught since the wake read the inputs: kept, and the node wakes again at once to report it.
+  if (wakeOnInputs && firedMask) {
+    firedKept = firedMask;
+    ms = 1;
+  }
   if (ms) esp_sleep_enable_timer_wakeup(ms * 1000ULL);
   uint64_t mask = 0, high = 0;
   for (const Input& in : INPUTS) {
@@ -356,6 +403,9 @@ static void sleepMs(uint64_t ms, bool wakeOnInputs) {
 #endif
   }
   if (ledUsed) led(0, 0);
+#if LED_PIN >= 0 && !LED_RGB
+  pinMode(LED_PIN, INPUT);  // undriven while asleep, so the LED cannot glow or draw current through the pin
+#endif
   Serial.flush();
   esp_deep_sleep_start();
 }
@@ -386,6 +436,7 @@ static void watchAwake(uint32_t seconds) {
 class Board : public NwBoard {
  public:
   bool inputOn(int i) override { return ::inputOn(INPUTS[i]); }
+  bool inputFired(int i) override { return takeFired(i); }
   int64_t now() override { return (int64_t)time(nullptr); }
   uint32_t millis() override { return ::millis(); }
 
@@ -608,6 +659,7 @@ void setup() {
     keptMark = KEPT_MARK;
   }
   if (firstStart) kept.poweredAt = time(nullptr);
+  watchInputs(firstStart);
 
   int mv = batteryMv();
   NwSleep sleep;
