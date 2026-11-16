@@ -8,6 +8,58 @@ over ESP-NOW" and "Pairing a node".
 Not yet run on a board: the firmware builds, and its message code is tested on the PC against the hub's own code, but
 pairing over the radio, sleep and wake, range and battery life wait for the first real node.
 
+## Quickstart: one node, one sensor
+
+1. **Parts.**
+   - A board: an ESP32-C6, an ESP32-C3 SuperMini (the cheapest), or a classic ESP32.
+   - A sensor whose output goes high while it detects. An HC-SR501 (infrared) is best on a battery. An RCWL-0516
+     (radar) needs a solar panel, and an LD2410 needs mains power.
+   - An 18650 cell, or mains power.
+2. **Wire it.**
+
+   | Sensor | C6 or classic ESP32 | C3 SuperMini |
+   |---|---|---|
+   | OUT | GPIO 2 | GPIO 3 |
+   | GND | GND | GND |
+   | VCC | see below | see below |
+
+   - The HC-SR501 wants 4.5 V or more on VCC: take it from the battery or 5 V, not from 3.3 V.
+   - The RCWL-0516 is often fed from 3.3 V; test it. Mount it at least 10 cm from the board's antenna, facing away.
+3. **Set and flash.**
+   - In `include/config.h`, set `#define SENSOR SENSOR_HC_SR501`, or your sensor's profile.
+   - Change `SENSOR_PIN` only if you wired another pin.
+   - Plug the board in by USB:
+
+   ```
+   pio run -e esp32c3 -t upload     # or esp32c6, or esp32dev
+   pio device monitor
+   ```
+
+4. **Pair it.**
+   1. On the hub's **Nodes and pairing** page, press **Add a sensor** and choose a sensor node. This opens pairing for 2
+      minutes.
+   2. Reset the node. It prints its fingerprint, such as `1ABE-D096-357D`. Write it on the node's label.
+   3. The hub lists the node with that fingerprint. Approve it when they match, and name the sensor, such as "Back
+      door".
+   4. The node prints `Paired, on channel N`.
+
+   If it does not pair, hold BOOT while resetting it, so it forgets the hub and pairs again.
+5. **Check it on the hub.**
+   - On the **Sensors** page, choose perimeter (alerts in every armed mode) or interior (only in Away).
+   - On **Floor plan**, choose the sensor and tap where it is.
+   - On the **Overview**, press **Test everything** with this sensor. It checks the hub, the NVR, Notifications and Home
+     Assistant.
+6. **Mount it and walk-test it.**
+   - Press reset after mounting the node. This starts 10 minutes of walk test.
+   - Walk in from where an intruder would come. The LED blinks 3 times for a strong signal, 2 for a fair one and 1 for
+     a weak one, and stays on for a second when the hub did not confirm.
+   - Move the node until it gives 3 blinks. The hub's **Walk test** page shows each sensor firing too.
+   - An HC-SR501 needs a minute after power-up to settle; set its jumper to H (repeat).
+7. **Done.** The node reports every 2 hours that it is alive, and at once when it detects something. Later firmware goes
+   over the air: put `.pio/build/<board>/firmware.bin` on the hub's Nodes and pairing page under **Node firmware**.
+
+Keep the USB monitor open for the first run, until a real node has proved pairing, sleep and range.
+
 ## What it needs
 
 - An ESP32-C6, the main target, an ESP32-C3 SuperMini, which costs about as much as an ESP8266 board, or a classic
