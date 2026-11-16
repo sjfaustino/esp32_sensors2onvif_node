@@ -95,6 +95,42 @@ static S2oKey nodeKey() { return {pairing.nodeKey, S2O_NODE_KEY_LEN}; }
 
 static void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[15]) { s2oFingerprint(key, out); }
 
+// ---- the screen, on boards with one: pairing and the range test ----
+
+#if NODE_SCREEN
+#include <U8g2lib.h>
+#include <Wire.h>
+static U8G2_SSD1306_72X40_ER_F_HW_I2C screen(U8G2_R0, U8X8_PIN_NONE, /* clock */ 6, /* data */ 5);
+static bool screenOn = false;
+
+// A large line and a small one below it: 72 by 40 dots holds little more.
+static void show(const char* big, const char* small) {
+  if (!screenOn) {
+    Wire.begin(5, 6);
+    screen.begin();
+    screenOn = true;
+  }
+  screen.clearBuffer();
+  screen.setFont(u8g2_font_9x15B_tr);
+  screen.drawStr(0, 16, big);
+  screen.setFont(u8g2_font_5x8_tr);
+  screen.drawStr(0, 29, small);
+  screen.sendBuffer();
+}
+static void show(const char* big, const char* small, const char* smaller) {
+  show(big, small);
+  screen.drawStr(0, 39, smaller);
+  screen.sendBuffer();
+}
+static void screenOff() {
+  if (screenOn) screen.setPowerSave(1);  // its own sleep, some microamps, so it does not drain the battery
+}
+#else
+static void show(const char*, const char*) {}
+static void show(const char*, const char*, const char*) {}
+static void screenOff() {}
+#endif
+
 // ---- what the hub sends, from the Wi-Fi task: a few at a time, as the parts of an update come together ----
 
 struct Heard {
@@ -273,7 +309,8 @@ static bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X
 static bool pairWithHub() {
   char mine[15];
   fingerprint(pairing.nodePublic, mine);
-  Serial.printf("Pairing. This node's fingerprint is %s: approve it on the hub's ESP-NOW page once it shows there.\n", mine);
+  Serial.printf("Pairing. This node's fingerprint is %s: approve it on the hub's Nodes and pairing page once it shows there.\n", mine);
+  show("Pairing", mine, "approve on hub");
   uint32_t start = millis();
   while (millis() - start < PAIRING_FOR_S * 1000UL) {
     uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
@@ -288,6 +325,7 @@ static bool pairWithHub() {
         char theirs[15];
         fingerprint(hubPublic, theirs);
         Serial.printf("Paired, on channel %u. The hub's fingerprint is %s.\n", channel, theirs);
+        show("Paired", "hub's fingerprint", theirs);
         return true;
       }
       Serial.println("The hub has the node; waiting for it to be approved.");
@@ -403,6 +441,7 @@ static void sleepMs(uint64_t ms, bool wakeOnInputs) {
 #endif
   }
   if (ledUsed) led(0, 0);
+  screenOff();
 #if LED_PIN >= 0 && !LED_RGB
   pinMode(LED_PIN, INPUT);  // undriven while asleep, so the LED cannot glow or draw current through the pin
 #endif
@@ -632,6 +671,76 @@ static void selfTriggerTest() {
 }
 #endif
 
+// ---- the range test ----
+
+#if RANGE_TEST
+// One report, sent once, not again on other channels as usual: at the edge of the range a lost one is the answer.
+static bool pingHub(S2oForNode& out) {
+  S2oReport r;
+  r.input = INPUTS[0].number;
+  r.active = inputOn(INPUTS[0]);
+  r.counter = ++kept.counter;
+  r.fresh = kept.fresh;
+  uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
+  int len = s2oSeal(nodeKey(), myMac, r.counter, body, s2oReportBody(r, body), false, message);
+  clearHeard();
+  esp_now_send(pairing.hubMac, message, len);
+  uint32_t start = ::millis(), left;
+  Heard h;
+  while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
+    if (confirms(h, r, out)) return true;
+  return false;
+}
+
+static void rangeTest() {
+  Serial.printf("Range test for %d s: one report a second. Carry the node away from the hub until the LED goes red or quiet.\n", RANGE_TEST_S);
+  addPeer(pairing.hubMac);
+  setChannel(pairing.channel);
+  bool last[10] = {false};
+  for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
+    uint32_t at = millis();
+    S2oForNode out;
+    bool ok = pingHub(out);
+    if (ok) kept.fresh = out.fresh;
+    last[n % 10] = ok;
+    int answered = 0;
+    for (int i = 0; i < 10 && i <= (int)n; i++) answered += last[i];
+    const char* how = !ok ? "no answer" : heardRssi >= -67 ? "strong" : heardRssi >= -80 ? "fair" : "weak";
+    char big[12], small[16], left[16];
+    uint32_t secondsLeft = RANGE_TEST_S - (millis() - started) / 1000;
+    snprintf(big, sizeof(big), ok ? "%d dBm" : "LOST", heardRssi);
+    snprintf(small, sizeof(small), "%s %d/%d", ok ? how : "none", answered, n < 10 ? (int)n + 1 : 10);
+    snprintf(left, sizeof(left), "%u:%02u left", (unsigned)(secondsLeft / 60), (unsigned)(secondsLeft % 60));
+    show(big, small, left);
+    if (ok)
+      Serial.printf("%4u: %d dBm, %s; the hub answered %d of the last %d\n", (unsigned)n, heardRssi, how, answered, n < 10 ? (int)n + 1 : 10);
+    else
+      Serial.printf("%4u: no answer; the hub answered %d of the last %d\n", (unsigned)n, answered, n < 10 ? (int)n + 1 : 10);
+#if LED_PIN >= 0
+    if (ok) {
+      int blinks = heardRssi >= -67 ? 3 : heardRssi >= -80 ? 2 : 1;
+      uint8_t r = blinks == 3 ? 0 : 40, g = blinks == 1 ? 0 : 40;  // green, yellow, red
+#if LED_RGB
+      led(r, g);
+      delay(400);
+      led(0, 0);
+#else
+      for (int i = 0; i < blinks; i++) {
+        led(r, g);
+        delay(100);
+        led(0, 0);
+        delay(100);
+      }
+#endif
+    }
+#endif
+    while (millis() - at < 1000) delay(10);
+  }
+  Serial.println("Range test over; carrying on as usual.");
+  show("Done", "range test over");
+}
+#endif
+
 // ---- each wake ----
 
 static int batteryMv() {
@@ -695,6 +804,9 @@ void setup() {
     Serial.println("Not paired. Reset the node to try again.");
     sleepFor(0, false);  // until reset: without a hub there is nothing to report to
   }
+#if RANGE_TEST
+  if (firstStart) rangeTest();  // once, at power-up or reset
+#endif
   watchAwake(AWAKE_MAX_S);
 
   Board board;

@@ -51,7 +51,7 @@ jobs:
         run: pio test -e native
 
       - name: Firmware for each board
-        run: pio run -e esp32c6 -e esp32c3 -e esp32dev
+        run: pio run -e esp32c6 -e esp32c3 -e esp32c3_oled -e esp32dev
 
       - name: The node's messages against the hub's PC build
         run: |

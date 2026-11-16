@@ -13,6 +13,7 @@
 #else
 #define SENSOR_PIN 2
 #endif
+// With a screen (the esp32c3_oled build), GPIO 5 and 6 are its wires: keep the sensor, tamper switch and battery off them.
 
 #define INPUT_NUMBER 1  // this sensor's input on the node, as the hub lists it
 
@@ -84,6 +85,17 @@
 // often the sensor fired in each. Keep everyone out of the sensor's range meanwhile. Far more sending than in use, so a
 // node that passes is safe.
 #define SELF_TRIGGER_TEST 0
+
+// Set to 1 to find how far the node reaches: for RANGE_TEST_S after it starts, it reports to the hub every second and
+// shows each answer on its LED, green, yellow or red (3, 2 or 1 blinks on a plain LED) for a strong, fair or weak
+// signal, and nothing when the hub did not answer. The serial console prints the signal and how many of the last 10
+// the hub answered. Carry the node away from the hub until it goes red or quiet, then step back. Use USB power or a
+// power bank: it is awake the whole time. Then it carries on as usual. Each is an ordinary report of the sensor's
+// state, so nothing reaches the NVR that would not anyway. Set it back to 0 afterwards.
+#ifndef RANGE_TEST  // or from the build: set PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=1
+#define RANGE_TEST 0
+#endif
+#define RANGE_TEST_S 600
 
 // Held down while the node starts, this button makes it forget the hub and pair again: the BOOT button on most boards.
 #if CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32C3

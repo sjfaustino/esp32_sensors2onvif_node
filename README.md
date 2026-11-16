@@ -93,7 +93,7 @@ The messages come from the hub's project, which must be checked out beside this 
 every build takes `lib/s2o_proto` from there, so the node and the hub always speak the same messages.
 
 ```
-pio run -e esp32c6 -t upload      # or -e esp32c3, or -e esp32dev
+pio run -e esp32c6 -t upload      # or -e esp32c3, -e esp32c3_oled, or -e esp32dev
 pio device monitor
 ```
 
@@ -123,6 +123,16 @@ minutes, it sleeps until it is reset.
   it is 3 blinks. After that the LED stays off. **Start a walk test** under the node's settings on the hub's Sensors page
   does the same for 10 minutes without touching the node, from its next alert; the hub's Nodes and pairing page then also shows how
   long each alert took to be confirmed.
+- **Range test.** Set `RANGE_TEST` to 1 and flash it, on USB power or a power bank. For 10 minutes after it starts,
+  the node reports to the hub every second and shows each answer on its LED: green, yellow or red (3, 2 or 1 blinks on
+  a plain LED) for a strong, fair or weak signal, and nothing when the hub did not answer. The serial console prints
+  the signal and how many of the last 10 answered. Carry it away from the hub until it goes red or quiet, then choose a
+  place well inside that, solidly green or yellow: rain, people and closed doors take some away. Range also depends
+  on height and the case, so check again where it is mounted. Set it back to 0 afterwards, or leave config.h alone
+  and switch it on for one build: `$env:PLATFORMIO_BUILD_FLAGS='-DRANGE_TEST=1'` in PowerShell before `pio run`.
+  On the ESP32-C3 board with a 0.42" screen, built as `esp32c3_oled`, the screen shows the signal in dBm, or LOST, how
+  many of the last 10 the hub answered, and the time left, so it can run from a power bank with no laptop. That build
+  also shows the fingerprint while pairing. Its screen uses GPIO 5 and 6, so keep the sensor off those.
 - **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
   the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
   each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test
