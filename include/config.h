@@ -92,6 +92,8 @@
 // the hub answered. Carry the node away from the hub until it goes red or quiet, then step back. Use USB power or a
 // power bank: it is awake the whole time. Then it carries on as usual. Each is an ordinary report of the sensor's
 // state, so nothing reaches the NVR that would not anyway. Set it back to 0 afterwards.
+// Set to 2 to test against a range station (the range_station build, such as on an ESP32-CAM with an external antenna)
+// instead of the hub: the node pings it on channel 1, paired or not, and also shows the signal the station heard it at.
 #ifndef RANGE_TEST  // or from the build: set PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=1
 #define RANGE_TEST 0
 #endif

@@ -674,6 +674,8 @@ static void selfTriggerTest() {
 // ---- the range test ----
 
 #if RANGE_TEST
+#include "range_ping.h"
+
 // One report, sent once, not again on other channels as usual: at the edge of the range a lost one is the answer.
 static bool pingHub(S2oForNode& out) {
   S2oReport r;
@@ -692,16 +694,41 @@ static bool pingHub(S2oForNode& out) {
   return false;
 }
 
+// One ping to the range station, and its answer: the signal it heard the ping at goes in theirs.
+static bool pingStation(uint32_t number, int& theirs) {
+  uint8_t ping[RP_PING_LEN];
+  rpPing(number, ping);
+  clearHeard();
+  esp_now_send(BROADCAST, ping, sizeof(ping));
+  uint32_t start = ::millis(), left;
+  Heard h;
+  while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
+    if (rpReadAnswer(h.data, h.len, number, theirs)) return true;
+  return false;
+}
+
 static void rangeTest() {
-  Serial.printf("Range test for %d s: one report a second. Carry the node away from the hub until the LED goes red or quiet.\n", RANGE_TEST_S);
-  addPeer(pairing.hubMac);
-  setChannel(pairing.channel);
+  const bool station = RANGE_TEST == 2;
+  const char* other = station ? "station" : "hub";
+  Serial.printf("Range test for %d s: one ping a second to the %s. Carry the node away until the LED goes red or quiet.\n", RANGE_TEST_S, other);
+  if (station) {
+    setChannel(RP_CHANNEL);
+  } else {
+    addPeer(pairing.hubMac);
+    setChannel(pairing.channel);
+  }
   bool last[10] = {false};
   for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
     uint32_t at = millis();
-    S2oForNode out;
-    bool ok = pingHub(out);
-    if (ok) kept.fresh = out.fresh;
+    int theirs = 0;
+    bool ok;
+    if (station) {
+      ok = pingStation(n, theirs);
+    } else {
+      S2oForNode out;
+      ok = pingHub(out);
+      if (ok) kept.fresh = out.fresh;
+    }
     last[n % 10] = ok;
     int answered = 0;
     for (int i = 0; i < 10 && i <= (int)n; i++) answered += last[i];
@@ -709,13 +736,19 @@ static void rangeTest() {
     char big[12], small[16], left[16];
     uint32_t secondsLeft = RANGE_TEST_S - (millis() - started) / 1000;
     snprintf(big, sizeof(big), ok ? "%d dBm" : "LOST", heardRssi);
-    snprintf(small, sizeof(small), "%s %d/%d", ok ? how : "none", answered, n < 10 ? (int)n + 1 : 10);
+    if (station && ok)  // its end too: how the station heard this node
+      snprintf(small, sizeof(small), "stn %d %d/%d", theirs, answered, n < 10 ? (int)n + 1 : 10);
+    else
+      snprintf(small, sizeof(small), "%s %d/%d", ok ? how : "none", answered, n < 10 ? (int)n + 1 : 10);
     snprintf(left, sizeof(left), "%u:%02u left", (unsigned)(secondsLeft / 60), (unsigned)(secondsLeft % 60));
     show(big, small, left);
-    if (ok)
-      Serial.printf("%4u: %d dBm, %s; the hub answered %d of the last %d\n", (unsigned)n, heardRssi, how, answered, n < 10 ? (int)n + 1 : 10);
+    if (ok && station)
+      Serial.printf("%4u: %d dBm here, %d dBm at the station, %s; it answered %d of the last %d\n", (unsigned)n, heardRssi, theirs, how, answered,
+                    n < 10 ? (int)n + 1 : 10);
+    else if (ok)
+      Serial.printf("%4u: %d dBm, %s; the %s answered %d of the last %d\n", (unsigned)n, heardRssi, how, other, answered, n < 10 ? (int)n + 1 : 10);
     else
-      Serial.printf("%4u: no answer; the hub answered %d of the last %d\n", (unsigned)n, answered, n < 10 ? (int)n + 1 : 10);
+      Serial.printf("%4u: no answer; the %s answered %d of the last %d\n", (unsigned)n, other, answered, n < 10 ? (int)n + 1 : 10);
 #if LED_PIN >= 0
     if (ok) {
       int blinks = heardRssi >= -67 ? 3 : heardRssi >= -80 ? 2 : 1;
@@ -800,11 +833,14 @@ void setup() {
 #if SELF_TRIGGER_TEST
   selfTriggerTest();
 #endif
+#if RANGE_TEST == 2
+  if (firstStart) rangeTest();  // against the range station, which needs no pairing
+#endif
   if (!pairing.paired && !pairWithHub()) {
     Serial.println("Not paired. Reset the node to try again.");
     sleepFor(0, false);  // until reset: without a hub there is nothing to report to
   }
-#if RANGE_TEST
+#if RANGE_TEST == 1
   if (firstStart) rangeTest();  // once, at power-up or reset
 #endif
   watchAwake(AWAKE_MAX_S);

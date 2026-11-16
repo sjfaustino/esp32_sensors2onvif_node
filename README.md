@@ -133,6 +133,12 @@ minutes, it sleeps until it is reset.
   On the ESP32-C3 board with a 0.42" screen, built as `esp32c3_oled`, the screen shows the signal in dBm, or LOST, how
   many of the last 10 the hub answered, and the time left, so it can run from a power bank with no laptop. That build
   also shows the fingerprint while pairing. Its screen uses GPIO 5 and 6, so keep the sensor off those.
+- **Range station.** To find how far a node could reach from a hub with an external antenna, flash the `range_station`
+  build to an ESP32-CAM (GPIO 0 to GND, reset, `pio run -e range_station -t upload`, then remove the link and reset),
+  set its antenna resistor to the U.FL socket, fit a 2.4 GHz antenna, and power it from 5 V where the hub would be.
+  Build the node with `RANGE_TEST` 2. It pings the station on channel 1, paired or not, and shows both ends: the signal
+  it hears the station at, and after "stn" the signal the station heard it at. The station's red LED blinks at each
+  ping, and its serial console lists them. The hub ignores both kinds of message.
 - **Self-trigger test.** An RCWL-0516 can be set off by the node's own radio. Set `SELF_TRIGGER_TEST` to 1 and flash it:
   the node takes turns of a minute quiet and a minute sending all the time, and prints how often the sensor fired in
   each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test

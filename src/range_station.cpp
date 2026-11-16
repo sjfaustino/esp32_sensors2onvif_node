@@ -1,0 +1,64 @@
+// A range station: answers a node's range-test pings (RANGE_TEST 2), each with the signal it heard the ping at, so the
+// node shows both directions. For finding how far a node reaches from where the hub will be, on a board that can take an
+// external antenna, such as an ESP32-CAM, without the hub or pairing. Build: pio run -e range_station -t upload
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+#include "range_ping.h"
+
+#ifndef STATION_LED
+#define STATION_LED 33  // the ESP32-CAM's small red LED, lit by a low pin; -1 for none
+#endif
+
+static const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+// From the Wi-Fi task: the last ping, taken by loop(). A ping a second leaves plenty of time between them.
+static volatile bool pinged = false;
+static uint8_t pingFrom[6];
+static uint32_t pingNumber = 0;
+static int pingRssi = 0;
+
+static void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  uint32_t number;
+  if (pinged || !rpReadPing(data, len, number)) return;
+  memcpy(pingFrom, info->src_addr, 6);
+  pingNumber = number;
+  pingRssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
+  pinged = true;
+}
+
+void setup() {
+  Serial.begin(115200);
+#if STATION_LED >= 0
+  pinMode(STATION_LED, OUTPUT);
+  digitalWrite(STATION_LED, HIGH);  // off
+#endif
+  WiFi.mode(WIFI_STA);
+  esp_wifi_set_channel(RP_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  esp_now_init();
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, BROADCAST, 6);
+  peer.channel = 0;
+  esp_now_add_peer(&peer);
+  esp_now_register_recv_cb(onReceive);
+  Serial.printf("Range station on channel %d, address %s. Waiting for pings.\n", RP_CHANNEL, WiFi.macAddress().c_str());
+}
+
+void loop() {
+  if (!pinged) {
+    delay(2);
+    return;
+  }
+  uint8_t answer[RP_ANSWER_LEN];
+  rpAnswer(pingNumber, (int8_t)pingRssi, answer);
+  esp_now_send(BROADCAST, answer, sizeof(answer));
+  Serial.printf("%02X:%02X:%02X:%02X:%02X:%02X ping %u heard at %d dBm\n", pingFrom[0], pingFrom[1], pingFrom[2], pingFrom[3], pingFrom[4],
+                pingFrom[5], (unsigned)pingNumber, pingRssi);
+  pinged = false;
+#if STATION_LED >= 0
+  digitalWrite(STATION_LED, LOW);
+  delay(30);
+  digitalWrite(STATION_LED, HIGH);
+#endif
+}
