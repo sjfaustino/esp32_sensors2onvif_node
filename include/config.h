@@ -84,7 +84,9 @@
 // does nothing else, but takes turns of a minute with the radio quiet and a minute sending all the time, and prints how
 // often the sensor fired in each. Keep everyone out of the sensor's range meanwhile. Far more sending than in use, so a
 // node that passes is safe.
+#ifndef SELF_TRIGGER_TEST  // or from the build: set PLATFORMIO_BUILD_FLAGS=-DSELF_TRIGGER_TEST=1
 #define SELF_TRIGGER_TEST 0
+#endif
 
 // Set to 1 to find how far the node reaches: for RANGE_TEST_S after it starts, it reports to the hub every second and
 // shows each answer on its LED, green, yellow or red (3, 2 or 1 blinks on a plain LED) for a strong, fair or weak

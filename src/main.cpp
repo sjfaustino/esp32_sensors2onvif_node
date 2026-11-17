@@ -660,204 +660,9 @@ void Board::updateFirmware(NwKept& k) {
   }
 }
 
-// ---- the self-trigger test ----
+// ---- the test modes, built only when config.h asks for one ----
 
-#if SELF_TRIGGER_TEST
-static void selfTriggerTest() {
-  Serial.println("Self-trigger test: keep everyone out of the sensor's range. A minute quiet, then a minute sending, over and over.");
-  uint8_t junk[200] = {0};  // a message the hub ignores
-  setChannel(pairing.paired ? pairing.channel : 1);
-  for (bool sending = false;; sending = !sending) {
-    int fired = 0;
-    bool was = inputOn(INPUTS[0]);
-    uint32_t start = millis(), sentAt = 0;
-    while (millis() - start < 60000) {
-      if (sending && millis() - sentAt >= 20) {
-        esp_now_send(BROADCAST, junk, sizeof(junk));
-        sentAt = millis();
-      }
-      bool on = inputOn(INPUTS[0]);
-      fired += on && !was;
-      was = on;
-      delay(5);
-    }
-    Serial.printf("%s: the sensor fired %d times.\n", sending ? "Sending" : "Quiet", fired);
-  }
-}
-#endif
-
-// ---- the range test ----
-
-#if RANGE_TEST
-#include "range_ping.h"
-
-// One report, sent once, not again on other channels as usual: at the edge of the range a lost one is the answer.
-// Each is a real report, so an alert meanwhile reaches the hub with the next one: the input that came on, even for a
-// moment, or is on, rather than always the first. The others that came on wait for the next report.
-static bool pingHub(S2oForNode& out) {
-  S2oReport r;
-  int which = -1;
-  for (int i = 0; i < INPUT_COUNT && which < 0; i++)
-    if (takeFired(i) || inputOn(INPUTS[i])) which = i;
-  r.input = INPUTS[which < 0 ? 0 : which].number;
-  r.active = which >= 0;
-  r.counter = ++kept.counter;
-  r.fresh = kept.fresh;
-  uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
-  int len = s2oSeal(nodeKey(), myMac, r.counter, body, s2oReportBody(r, body), false, message);
-  clearHeard();
-  esp_now_send(pairing.hubMac, message, len);
-  uint32_t start = ::millis(), left;
-  Heard h;
-  while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
-    if (confirms(h, r, out)) return true;
-  return false;
-}
-
-// One ping to the range station in the usual mode or Long Range, and its answer: the signal it heard the ping at goes in
-// theirs.
-static bool pingStation(uint32_t number, bool lr, int& theirs) {
-  uint8_t ping[RP_PING_LEN];
-  rpPing(number, lr, ping);
-  rpSendMode(BROADCAST, lr);
-  clearHeard();
-  esp_now_send(BROADCAST, ping, sizeof(ping));
-  uint32_t start = ::millis(), left;
-  Heard h;
-  while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
-    if (rpReadAnswer(h.data, h.len, number, theirs)) return true;
-  return false;
-}
-
-// Against the range station: each second alternates the usual mode and Long Range, so one walk compares the two. The
-// screen shows a line for each, with the signal heard here and at the station, or LOST, and how many of the last 10
-// of that mode were answered.
-static void stationTest() {
-  Serial.printf("Range test for %d s against the station: the usual mode and Long Range in turn, twice a second.\n", RANGE_TEST_S);
-  setChannel(RP_CHANNEL);
-  uint8_t modesBefore = 0;
-  esp_wifi_get_protocol(WIFI_IF_STA, &modesBefore);
-  rpAllowLongRange();
-  bool last[2][10] = {};
-  int mine[2] = {0, 0}, theirs[2] = {0, 0};
-  bool ok[2] = {false, false};
-  for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
-    uint32_t at = millis();
-    // The station is not the hub: an alert stops the test, and this wake goes on to report it as usual.
-    if (pairing.paired && anyInputOn()) {
-      Serial.println("An input came on: the range test stops, to report it to the hub.");
-      show("Alert", "range test over");
-      break;
-    }
-    int m = n % 2, round = n / 2;  // 0 the usual mode, 1 Long Range
-    ok[m] = pingStation(n, m == 1, theirs[m]);
-    mine[m] = heardRssi;
-    last[m][round % 10] = ok[m];
-    if (m == 1) {  // both done: show the pair
-      int answered[2] = {0, 0}, of = round < 10 ? round + 1 : 10;
-      for (int k = 0; k < 2; k++)
-        for (int i = 0; i < of; i++) answered[k] += last[k][i];
-      char line[2][16], left[20];
-      for (int k = 0; k < 2; k++) {
-        if (ok[k])
-          snprintf(line[k], sizeof(line[k]), "%c%d %d", k ? 'L' : 'N', mine[k], theirs[k]);
-        else
-          snprintf(line[k], sizeof(line[k]), "%c LOST", k ? 'L' : 'N');
-      }
-      uint32_t secondsLeft = RANGE_TEST_S - (millis() - started) / 1000;
-      snprintf(left, sizeof(left), "N%d L%d %u:%02u", answered[0], answered[1], (unsigned)(secondsLeft / 60), (unsigned)(secondsLeft % 60));
-      showPair(line[0], line[1], left);
-      Serial.printf("%4u: usual %s %d/%d, Long Range %s %d/%d\n", (unsigned)round, line[0], answered[0], of, line[1], answered[1], of);
-#if LED_PIN >= 0
-      // By the better of the two, so a node at the edge of the usual mode still shows Long Range reaching.
-      int best = ok[0] && ok[1] ? (mine[0] > mine[1] ? mine[0] : mine[1]) : ok[0] ? mine[0] : mine[1];
-      if (ok[0] || ok[1]) {
-        int blinks = best >= -67 ? 3 : best >= -80 ? 2 : 1;
-        for (int i = 0; i < blinks; i++) {
-          led(blinks == 3 ? 0 : 40, blinks == 1 ? 0 : 40);
-          delay(60);
-          led(0, 0);
-          delay(60);
-        }
-      }
-#endif
-    }
-    while (millis() - at < 500) delay(5);
-  }
-  rpSendMode(BROADCAST, false);
-  esp_wifi_set_protocol(WIFI_IF_STA, modesBefore);
-  Serial.println("Range test over; carrying on as usual.");
-  show("Done", "range test over");
-}
-
-static void rangeTest() {
-  const bool station = RANGE_TEST == 2;
-  if (station) {
-    stationTest();
-    return;
-  }
-  const char* other = station ? "station" : "hub";
-  Serial.printf("Range test for %d s: one ping a second to the %s. Carry the node away until the LED goes red or quiet.\n", RANGE_TEST_S, other);
-  if (station) {
-    setChannel(RP_CHANNEL);
-  } else {
-    addPeer(pairing.hubMac);
-    setChannel(pairing.channel);
-  }
-  bool last[10] = {false};
-  for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
-    uint32_t at = millis();
-    int theirs = 0;
-    bool ok;
-    {
-      S2oForNode out;
-      ok = pingHub(out);
-      if (ok) kept.fresh = out.fresh;
-    }
-    last[n % 10] = ok;
-    int answered = 0;
-    for (int i = 0; i < 10 && i <= (int)n; i++) answered += last[i];
-    const char* how = !ok ? "no answer" : heardRssi >= -67 ? "strong" : heardRssi >= -80 ? "fair" : "weak";
-    char big[12], small[16], left[16];
-    uint32_t secondsLeft = RANGE_TEST_S - (millis() - started) / 1000;
-    snprintf(big, sizeof(big), ok ? "%d dBm" : "LOST", heardRssi);
-    if (station && ok)  // its end too: how the station heard this node
-      snprintf(small, sizeof(small), "stn %d %d/%d", theirs, answered, n < 10 ? (int)n + 1 : 10);
-    else
-      snprintf(small, sizeof(small), "%s %d/%d", ok ? how : "none", answered, n < 10 ? (int)n + 1 : 10);
-    snprintf(left, sizeof(left), "%u:%02u left", (unsigned)(secondsLeft / 60), (unsigned)(secondsLeft % 60));
-    show(big, small, left);
-    if (ok && station)
-      Serial.printf("%4u: %d dBm here, %d dBm at the station, %s; it answered %d of the last %d\n", (unsigned)n, heardRssi, theirs, how, answered,
-                    n < 10 ? (int)n + 1 : 10);
-    else if (ok)
-      Serial.printf("%4u: %d dBm, %s; the %s answered %d of the last %d\n", (unsigned)n, heardRssi, how, other, answered, n < 10 ? (int)n + 1 : 10);
-    else
-      Serial.printf("%4u: no answer; the %s answered %d of the last %d\n", (unsigned)n, other, answered, n < 10 ? (int)n + 1 : 10);
-#if LED_PIN >= 0
-    if (ok) {
-      int blinks = heardRssi >= -67 ? 3 : heardRssi >= -80 ? 2 : 1;
-      uint8_t r = blinks == 3 ? 0 : 40, g = blinks == 1 ? 0 : 40;  // green, yellow, red
-#if LED_RGB
-      led(r, g);
-      delay(400);
-      led(0, 0);
-#else
-      for (int i = 0; i < blinks; i++) {
-        led(r, g);
-        delay(100);
-        led(0, 0);
-        delay(100);
-      }
-#endif
-    }
-#endif
-    while (millis() - at < 1000) delay(10);
-  }
-  Serial.println("Range test over; carrying on as usual.");
-  show("Done", "range test over");
-}
-#endif
+#include "node_tests.h"
 
 // ---- each wake ----
 
@@ -919,14 +724,14 @@ void setup() {
   selfTriggerTest();
 #endif
 #if RANGE_TEST == 2
-  if (firstStart) rangeTest();  // against the range station, which needs no pairing
+  if (firstStart) stationTest();  // against the range station, which needs no pairing
 #endif
   if (!pairing.paired && !pairWithHub()) {
     Serial.println("Not paired. Reset the node to try again.");
     sleepFor(0, false);  // until reset: without a hub there is nothing to report to
   }
 #if RANGE_TEST == 1
-  if (firstStart) rangeTest();  // once, at power-up or reset
+  if (firstStart) hubRangeTest();  // once, at power-up or reset
 #endif
   watchAwake(AWAKE_MAX_S);
 
