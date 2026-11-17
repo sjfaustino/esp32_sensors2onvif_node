@@ -1,6 +1,6 @@
 # Runs the unit tests, builds the firmware for each board, and checks the node's messages against the hub's PC build,
-# on each push. The messages come from the hub's project (lib/s2o_proto), so that is checked out beside this one, as
-# on a PC. Windows, because the hub's PC build links Winsock.
+# on each push. The messages come from the hub's project (lib/s2o_proto), the submodule in hub/, at the commit it is
+# pinned to. Windows, because the hub's PC build links Winsock.
 name: Checks
 
 on:
@@ -12,21 +12,11 @@ jobs:
   checks:
     runs-on: windows-latest
     timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: esp32_sensor_node
     steps:
       - uses: actions/checkout@v4
         with:
-          path: esp32_sensor_node
+          submodules: true
           fetch-depth: 0  # tools/version.py names the firmware with git describe
-
-      - uses: actions/checkout@v4
-        with:
-          repository: sjfaustino/esp32_sensors2onvif
-          ref: initial-firmware  # the hub's working branch; main once that is merged
-          path: esp32_sensors2onvif
-          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -35,7 +25,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: platformio-${{ runner.os }}-${{ hashFiles('esp32_sensor_node/platformio.ini', 'esp32_sensors2onvif/platformio.ini') }}
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'hub/platformio.ini') }}
 
       - name: Install PlatformIO and ffmpeg
         run: |
@@ -56,5 +46,5 @@ jobs:
       - name: The node's messages against the hub's PC build
         run: |
           pio run -e sim
-          pio run -e host -d ../esp32_sensors2onvif
+          pio run -e host -d hub
           python tools/hub_check.py

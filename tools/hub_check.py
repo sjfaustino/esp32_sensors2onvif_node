@@ -2,7 +2,7 @@
 hub's PC build (env host in the hub's project), with this script carrying the messages between them as the radio would.
 
     pio run -e sim                                  # here
-    pio run -e host -d ../esp32_sensors2onvif        # the hub
+    pio run -e host -d hub                          # the hub, its submodule here
     python tools/hub_check.py [path to the hub's project]
 
 It pairs the node, sends a sealed alert, checks the hub's confirmation and what comes with it, the way a node on the
@@ -11,7 +11,7 @@ esp32c6 environment first for that last part; without it, that part is skipped."
 import base64, http.client, json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HUB_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'esp32_sensors2onvif')
+HUB_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'hub')
 HUB_EXE = os.path.join(HUB_DIR, '.pio', 'build', 'host', 'program.exe' if os.name == 'nt' else 'program')
 SIM_EXE = os.path.join(HERE, '.pio', 'build', 'sim', 'program.exe' if os.name == 'nt' else 'program')
 C6_FIRMWARE = os.path.join(HERE, '.pio', 'build', 'esp32c6', 'firmware.bin')

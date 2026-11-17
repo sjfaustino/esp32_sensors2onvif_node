@@ -1,6 +1,6 @@
 # esp32_sensor_node
 
-A battery sensor node for the [sensors2onvif hub](../esp32_sensors2onvif). It sleeps until its sensor fires, tells the
+A battery sensor node for the [sensors2onvif hub](https://github.com/sjfaustino/esp32_sensors2onvif). It sleeps until its sensor fires, tells the
 hub over ESP-NOW, keeps telling it until the hub confirms, and sleeps again. It pairs with the hub by itself, with
 public keys, so no key is typed in or flashed. The messages are the ones the hub's README describes under "Sensor input
 over ESP-NOW" and "Pairing a node".
@@ -89,8 +89,9 @@ A sensor that needs more than an output pin, such as a laser distance sensor set
 
 ## Building and flashing
 
-The messages come from the hub's project, which must be checked out beside this one, as `../esp32_sensors2onvif`:
-every build takes `lib/s2o_proto` from there, so the node and the hub always speak the same messages.
+The messages come from the hub's project, a git submodule in `hub/` pinned to one of its commits: every build takes
+`hub/lib/s2o_proto`, so the node speaks the messages of exactly that hub. After cloning, and after each pull that moves
+the pin, run `git submodule update --init`. To take a newer hub, `git -C hub pull`, test, and commit the new pin.
 
 ```
 pio run -e esp32c6 -t upload      # or -e esp32c3, -e esp32c3_oled, or -e esp32dev
@@ -195,7 +196,7 @@ pio test -e native                                   # the messages, against val
                                                      # the alert queue, retries, battery and clock rules; and whole
                                                      # wakes on a pretend board
 pio run -e sim                                       # the node's message code as a PC program
-pio run -e host -d ../esp32_sensors2onvif            # the hub's PC build
+pio run -e host -d hub                               # the hub's PC build
 pio run -e esp32c6                                   # optional: hub_check fetches this firmware through the hub
 python tools/hub_check.py                            # the two together: pairing, a sealed alert, its confirmation and
                                                      # what comes with it, the info, and an update

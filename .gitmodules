@@ -1,0 +1,5 @@
+[submodule "hub"]
+	path = hub
+	url = https://github.com/sjfaustino/esp32_sensors2onvif.git
+	branch = initial-firmware
+	ignore = dirty
