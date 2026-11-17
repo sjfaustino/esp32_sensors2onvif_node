@@ -91,10 +91,12 @@
 // signal, and nothing when the hub did not answer. The serial console prints the signal and how many of the last 10
 // the hub answered. Carry the node away from the hub until it goes red or quiet, then step back. Use USB power or a
 // power bank: it is awake the whole time. Then it carries on as usual. Each is an ordinary report of the sensor's
-// state, so nothing reaches the NVR that would not anyway. Set it back to 0 afterwards.
+// state, so an alert meanwhile reaches the hub with the next one. Set it back to 0 afterwards: the test runs at each
+// power-up.
 // Set to 2 to test against a range station (the range_station build, such as on an ESP32-CAM with an external antenna)
 // instead of the hub: the node pings it on channel 1, paired or not, and also shows the signal the station heard it at.
-// It alternates ESP-NOW's usual mode and its Long Range mode, so one walk compares the two.
+// It alternates ESP-NOW's usual mode and its Long Range mode, so one walk compares the two. An alert stops it at once,
+// once paired, and is reported to the hub.
 #ifndef RANGE_TEST  // or from the build: set PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=1
 #define RANGE_TEST 0
 #endif

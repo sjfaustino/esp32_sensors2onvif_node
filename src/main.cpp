@@ -381,20 +381,20 @@ static bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeH
 
 // Pulses too short to still be on when the wake reads the inputs: the pin that woke the chip, and any input that came on
 // while it was awake, one bit per input. Kept through sleep in firedKept, for a pulse after the wake had read them.
-static uint32_t firedMask = 0;
+static volatile uint32_t firedMask = 0;  // shared with the interrupt: always read from memory
 RTC_DATA_ATTR static uint32_t firedKept;
 static portMUX_TYPE firedLock = portMUX_INITIALIZER_UNLOCKED;
 
 static void IRAM_ATTR onInputEdge(void* arg) {
   portENTER_CRITICAL_ISR(&firedLock);
-  firedMask |= 1u << (uint32_t)(uintptr_t)arg;
+  firedMask = firedMask | (1u << (uint32_t)(uintptr_t)arg);
   portEXIT_CRITICAL_ISR(&firedLock);
 }
 
 static bool takeFired(int i) {
   portENTER_CRITICAL(&firedLock);
   bool fired = firedMask & (1u << i);
-  firedMask &= ~(1u << i);
+  firedMask = firedMask & ~(1u << i);
   portEXIT_CRITICAL(&firedLock);
   return fired;
 }
@@ -415,7 +415,7 @@ static void watchInputs(bool firstStart) {
     attachInterruptArg(INPUTS[i].pin, onInputEdge, (void*)(uintptr_t)i, INPUTS[i].activeHigh ? RISING : FALLING);
   }
   portENTER_CRITICAL(&firedLock);
-  firedMask |= fired;
+  firedMask = firedMask | fired;
   portEXIT_CRITICAL(&firedLock);
 }
 
@@ -692,10 +692,15 @@ static void selfTriggerTest() {
 #include "range_ping.h"
 
 // One report, sent once, not again on other channels as usual: at the edge of the range a lost one is the answer.
+// Each is a real report, so an alert meanwhile reaches the hub with the next one: the input that came on, even for a
+// moment, or is on, rather than always the first. The others that came on wait for the next report.
 static bool pingHub(S2oForNode& out) {
   S2oReport r;
-  r.input = INPUTS[0].number;
-  r.active = inputOn(INPUTS[0]);
+  int which = -1;
+  for (int i = 0; i < INPUT_COUNT && which < 0; i++)
+    if (takeFired(i) || inputOn(INPUTS[i])) which = i;
+  r.input = INPUTS[which < 0 ? 0 : which].number;
+  r.active = which >= 0;
   r.counter = ++kept.counter;
   r.fresh = kept.fresh;
   uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
@@ -738,6 +743,12 @@ static void stationTest() {
   bool ok[2] = {false, false};
   for (uint32_t n = 0, started = millis(); millis() - started < RANGE_TEST_S * 1000UL; n++) {
     uint32_t at = millis();
+    // The station is not the hub: an alert stops the test, and this wake goes on to report it as usual.
+    if (pairing.paired && anyInputOn()) {
+      Serial.println("An input came on: the range test stops, to report it to the hub.");
+      show("Alert", "range test over");
+      break;
+    }
     int m = n % 2, round = n / 2;  // 0 the usual mode, 1 Long Range
     ok[m] = pingStation(n, m == 1, theirs[m]);
     mine[m] = heardRssi;
