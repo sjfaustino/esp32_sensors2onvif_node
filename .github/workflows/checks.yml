@@ -43,6 +43,15 @@ jobs:
       - name: Firmware for each board
         run: pio run -e esp32c6 -e esp32c3 -e esp32c3_oled -e esp32dev -e range_station
 
+      # Built only when asked for, so nothing else would notice a change that breaks them: the range test against the
+      # hub, the one against the range station, and the self-trigger test, each on a board it is used with.
+      - name: The test modes
+        shell: bash
+        run: |
+          PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=1 pio run -e esp32c6
+          PLATFORMIO_BUILD_FLAGS=-DRANGE_TEST=2 pio run -e esp32c3_oled
+          PLATFORMIO_BUILD_FLAGS=-DSELF_TRIGGER_TEST=1 pio run -e esp32c3
+
       - name: The node's messages against the hub's PC build
         run: |
           pio run -e sim
