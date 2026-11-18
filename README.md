@@ -5,8 +5,10 @@ hub over ESP-NOW, keeps telling it until the hub confirms, and sleeps again. It 
 public keys, so no key is typed in or flashed. The messages are the ones the hub's
 [docs/protocol.md](https://github.com/sjfaustino/esp32_sensors2onvif/blob/main/docs/protocol.md) describes.
 
-Not yet run on a board: the firmware builds, and its message code is tested on the PC against the hub's own code, but
-pairing over the radio, sleep and wake, range and battery life wait for the first real node.
+The firmware has run on ESP32-C3 boards in its range tests, and its message code is tested on the PC against the hub's
+own. A node in daily use, with pairing over the radio, sleep and wake, and battery life over weeks, is still to be tried.
+
+[docs/hardware.md](docs/hardware.md) says what to buy, how to wire each board, and how to house and mount a node.
 
 ## Quickstart: one node, one sensor
 
@@ -61,6 +63,8 @@ pairing over the radio, sleep and wake, range and battery life wait for the firs
 Keep the USB monitor open for the first run, until a real node has proved pairing, sleep and range.
 
 ## What it needs
+
+The parts, every board's pins, the wiring and power in full are in [docs/hardware.md](docs/hardware.md).
 
 - An ESP32-C6, the main target, an ESP32-C3 SuperMini, which costs about as much as an ESP8266 board, or a classic
   ESP32. Choose a board with low sleep current: no USB-serial chip or power
@@ -205,3 +209,8 @@ python tools/hub_check.py                            # the two together: pairing
 `src/main.cpp` is the board: pins, radio, flash, LED, sleep and updates. What to do on each wake is decided in
 `lib/nodeproto/node_wake.cpp`, behind the `NwBoard` interface, so the tests run it on a pretend board; the small rules
 it uses are in `node_rules.h`. The C++ follows the hub's `.clang-format`.
+
+## Licence
+
+Copyright (c) 2026 Sergio Faustino. All rights reserved: using this code needs written permission, as
+[LICENSE](LICENSE) says.
