@@ -25,7 +25,7 @@
 
 static const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const int SEND_TRIES = 5;              // on one channel, before looking for the hub on the others
-static const uint32_t CONFIRM_WAIT_MS = 300;  // the hub's README: wait at least this long before sending again
+static const uint32_t CONFIRM_WAIT_MS = 300;  // the hub's docs/protocol.md: wait at least this long before sending again
 static const uint32_t ANSWER_WAIT_MS = 150;   // for the hub's answer to a hello, on each channel
 static const uint32_t SENT_WAIT_MS = 100;     // for the radio to say a message the node does not wait an answer for is out
 static const uint32_t UPDATE_MAX_S = 300;     // a firmware update that takes longer is given up

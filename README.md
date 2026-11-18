@@ -2,8 +2,8 @@
 
 A battery sensor node for the [sensors2onvif hub](https://github.com/sjfaustino/esp32_sensors2onvif). It sleeps until its sensor fires, tells the
 hub over ESP-NOW, keeps telling it until the hub confirms, and sleeps again. It pairs with the hub by itself, with
-public keys, so no key is typed in or flashed. The messages are the ones the hub's README describes under "Sensor input
-over ESP-NOW" and "Pairing a node".
+public keys, so no key is typed in or flashed. The messages are the ones the hub's
+[docs/protocol.md](https://github.com/sjfaustino/esp32_sensors2onvif/blob/main/docs/protocol.md) describes.
 
 Not yet run on a board: the firmware builds, and its message code is tested on the PC against the hub's own code, but
 pairing over the radio, sleep and wake, range and battery life wait for the first real node.
@@ -192,7 +192,7 @@ minutes, it sleeps until it is reset.
 ## Tests
 
 ```
-pio test -e native                                   # the messages, against values worked out from the hub's README;
+pio test -e native                                   # the messages, against values worked out from the hub's protocol.md;
                                                      # the alert queue, retries, battery and clock rules; and whole
                                                      # wakes on a pretend board
 pio run -e sim                                       # the node's message code as a PC program

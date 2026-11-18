@@ -1,4 +1,4 @@
-// The messages, against values worked out in Python, with the cryptography library, from the hub's README alone: the
+// The messages, against values worked out in Python, with the cryptography library, from the hub's docs/protocol.md alone: the
 // hub's private key is the one its PC build uses, the node's is 32 bytes of 0x11, its MAC address 02:00:00:00:00:55.
 // Then the rules, and whole wakes on a pretend board.
 #include <unity.h>
