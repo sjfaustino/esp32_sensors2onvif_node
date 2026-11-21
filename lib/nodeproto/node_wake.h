@@ -1,5 +1,5 @@
 // What the node does each time it wakes, from its inputs as they are to how long it sleeps next, with the board behind
-// NwBoard so the PC tests can run it. The pins, the radio, flash and sleep are main.cpp's; the decisions are here.
+// NwBoard so the PC tests can run it. The pins, the radio, flash and sleep are src/'s; the decisions are here.
 #pragma once
 #include <stdint.h>
 #include "node_rules.h"

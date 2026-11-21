@@ -210,7 +210,9 @@ python tools/hub_check.py                            # the two together: pairing
                                                      # what comes with it, the info, and an update
 ```
 
-`src/main.cpp` is the board: pins, radio, flash, LED, sleep and updates. What to do on each wake is decided in
+`src/main.cpp` is each wake: what the node keeps through deep sleep, and how a wake reaches the board. The board is in
+files of its own: `node_io` (the inputs, LED, screen and sleep), `node_radio` (ESP-NOW), `node_pairing` (the hub it
+paired with), `node_update` (its firmware and updates) and `node_tests` (the test modes). What to do on each wake is decided in
 `lib/nodeproto/node_wake.cpp`, behind the `NwBoard` interface, so the tests run it on a pretend board; the small rules
 it uses are in `node_rules.h`. The C++ follows the hub's `.clang-format`.
 
