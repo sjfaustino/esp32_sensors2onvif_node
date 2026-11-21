@@ -116,6 +116,10 @@ Nodes and pairing page under **Node firmware**, and the nodes update themselves 
 Hold the BOOT button while the node starts to make it forget the hub and pair again. If no hub approves it within 10
 minutes, it sleeps until it is reset.
 
+While pairing, the node takes the first hub that approves it, as most boards have no screen to check the hub's
+fingerprint on. Pair it where no other hub may be in range, and check afterwards that your hub hears it; a node with a
+screen shows the hub's fingerprint once paired, to compare with the hub's page.
+
 ## Installing it
 
 - **Tamper switch.** Set `TAMPER_PIN`. Wire a switch that is closed while the case is shut and the node is on the wall,
