@@ -80,8 +80,10 @@ def main():
             check('the hub answers the hello, to this node', sent.startswith(MAC + ' '), sent)
             check('and the node reads it as waiting for approval', node.ask('answer ' + sent.split()[-1]).startswith('waiting'))
             waiting = json.loads(api('GET', '/api/pairing')[1])['waiting']
-            check('the hub shows the fingerprint the node shows', waiting and waiting[0]['mac'] == FOLDER and waiting[0]['fingerprint'] == fingerprint, (waiting, fingerprint))
-            check('the node can be approved', api('POST', '/api/pairing/approve', f'mac={FOLDER}')[0] == 200)
+            # The hub's may be longer, the node's being its start; approval names the one checked.
+            shown = waiting[0]['fingerprint'] if waiting else ''
+            check('the hub shows the fingerprint the node shows', waiting and waiting[0]['mac'] == FOLDER and shown.startswith(fingerprint), (waiting, fingerprint))
+            check('the node can be approved', api('POST', '/api/pairing/approve', f'mac={FOLDER}&fingerprint={shown}')[0] == 200)
             sent = radio(hello)
             paired = node.ask('answer ' + sent.split()[-1])
             check('the node finds the hub\'s answer signed with the key both worked out', paired.startswith('paired '), paired)
