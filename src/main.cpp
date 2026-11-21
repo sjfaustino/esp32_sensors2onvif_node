@@ -5,6 +5,7 @@
 // board is in files of its own: node_io (the inputs, LED, screen and sleep), node_radio (ESP-NOW), node_pairing (the
 // hub it paired with), node_update (its firmware and updates) and node_tests (the test modes).
 #include <Arduino.h>
+#include <Preferences.h>
 #include <esp_now.h>
 #include <esp_random.h>
 #include <esp_sleep.h>
@@ -47,6 +48,28 @@ static constexpr uint32_t fnv(const char* s, uint32_t h = 2166136261u) { return 
 static const uint32_t KEPT_MARK = fnv(S2O_NODE_IMAGE_MARK NODE_VERSION) ^ (uint32_t)sizeof(NwKept);
 RTC_DATA_ATTR static uint32_t keptMark;
 RTC_DATA_ATTR static NwKept kept;
+
+// Each report number seals one message for good: used twice, the two could be compared. Through deep sleep the number
+// goes on; through a power cut or a restart it would be lost, so numbers are reserved in flash a block at a time, ahead
+// of their use, and a start goes on after the last block reserved. A flash write every 65536 numbers, a few thousand
+// wakes; the first start after this firmware begins at random, as before.
+static const uint32_t NUMBER_BLOCK = 1u << 16;
+static const uint32_t NUMBERS_SPARE = 4096;     // far more than one wake uses, the range test's included
+RTC_DATA_ATTR static uint32_t numbersReserved;  // the first number not reserved yet
+
+static void reserveNumbers() {
+  bool fresh = !kept.counterSet;
+  if (!fresh && (int32_t)(numbersReserved - kept.counter) >= (int32_t)NUMBERS_SPARE) return;
+  Preferences p;
+  p.begin("node", false);
+  if (fresh) {
+    kept.counter = p.isKey("ctrnext") ? p.getUInt("ctrnext", 0) : esp_random();  // esp_random() is truly random now the radio runs
+    kept.counterSet = true;
+  }
+  numbersReserved = kept.counter + NUMBER_BLOCK;
+  p.putUInt("ctrnext", numbersReserved);  // before any is used, so a power cut cannot hand them out again
+  p.end();
+}
 
 // ---- the board, as a wake sees it ----
 
@@ -172,10 +195,7 @@ void setup() {
     keepFiredForNextWake();
     sleepFor(RETRY_AFTER_S, true);
   }
-  if (!kept.counterSet) {  // random, now that the radio makes esp_random() truly random, so sealed messages never repeat a number
-    kept.counter = esp_random();
-    kept.counterSet = true;
-  }
+  reserveNumbers();
 #if SELF_TRIGGER_TEST
   selfTriggerTest();
 #endif
