@@ -62,12 +62,19 @@ static void blinkSignal(int rssi, uint32_t stepMs) {
 #if RANGE_TEST == 1
 // One report, sent once, not again on other channels as usual: at the edge of the range a lost one is the answer.
 // Each is a real report, so an alert meanwhile reaches the hub with the next one: the input that came on, even for a
-// moment, or is on, rather than always the first. The others that came on wait for the next report.
+// moment, or is on, rather than always the first. The others that came on wait for the next report. An input that came
+// on for a moment is only looked at here, and taken once the hub has confirmed the report that carried it: a ping lost
+// at the edge of the range must not lose the alert with it, which the wake after the test then reports as usual.
+static bool firedSince(int i) { return firedMask & (1u << i); }
+
 static bool pingHub(S2oForNode& out) {
   S2oReport r;
   int which = -1;
-  for (int i = 0; i < INPUT_COUNT && which < 0; i++)
-    if (takeFired(i) || inputOn(INPUTS[i])) which = i;
+  bool fired = false;
+  for (int i = 0; i < INPUT_COUNT && which < 0; i++) {
+    fired = firedSince(i);
+    if (fired || inputOn(INPUTS[i])) which = i;
+  }
   r.input = INPUTS[which < 0 ? 0 : which].number;
   r.active = which >= 0;
   r.counter = ++kept.counter;
@@ -79,7 +86,10 @@ static bool pingHub(S2oForNode& out) {
   uint32_t start = ::millis(), left;
   Heard h;
   while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
-    if (confirms(h, r, out)) return true;
+    if (confirms(h, r, out)) {
+      if (fired) takeFired(which);  // the hub has it now
+      return true;
+    }
   return false;
 }
 

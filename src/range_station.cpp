@@ -40,7 +40,11 @@ void setup() {
 #endif
   WiFi.mode(WIFI_STA);
   esp_wifi_set_channel(RP_CHANNEL, WIFI_SECOND_CHAN_NONE);
-  esp_now_init();
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("ESP-NOW did not start; restarting to try again.");
+    delay(5000);
+    ESP.restart();
+  }
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, BROADCAST, 6);
   peer.channel = 0;

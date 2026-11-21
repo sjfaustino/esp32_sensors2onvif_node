@@ -279,15 +279,15 @@ static void addPeer(const uint8_t mac[6]) {
   esp_now_add_peer(&peer);
 }
 
-static void startRadio() {
+// False when ESP-NOW did not start, so the node can say so and try again, rather than send into nothing.
+static bool startRadio() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   esp_read_mac(myMac, ESP_MAC_WIFI_STA);
   heardQueue = xQueueCreateStatic(HEARD_ROOM, sizeof(Heard), heardQueueStore, &heardQueueState);
-  esp_now_init();
-  esp_now_register_recv_cb(onReceive);
-  esp_now_register_send_cb(onSent);
+  if (esp_now_init() != ESP_OK || esp_now_register_recv_cb(onReceive) != ESP_OK || esp_now_register_send_cb(onSent) != ESP_OK) return false;
   addPeer(BROADCAST);
+  return true;
 }
 
 // Reads the hub's answer to a hello. For "paired" it works out the node's key from the node's private key and the hub's
@@ -715,7 +715,14 @@ void setup() {
     while (millis() < SENSOR_WARMUP_S * 1000UL) delay(100);
   }
 #endif
-  startRadio();
+  if (!startRadio()) {
+    // Whatever came on stays waiting, through sleep, and is sent on the wake that gets the radio going.
+    // Kept for that wake, not woken for at once, which would only meet the same radio again and again.
+    Serial.println("ESP-NOW did not start; trying again shortly.");
+    firedKept = firedMask;
+    firedMask = 0;
+    sleepFor(RETRY_AFTER_S, true);
+  }
   if (!kept.counterSet) {  // random, now that the radio makes esp_random() truly random, so sealed messages never repeat a number
     kept.counter = esp_random();
     kept.counterSet = true;
