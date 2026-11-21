@@ -2,7 +2,7 @@
 // one line on standard output. Messages go in and out as hex; the radio is the script's job.
 //   mac AABBCCDDEEFF                          the node's MAC address
 //   hello INPUTS                              -> hello HEX
-//   fingerprint                               -> fingerprint 1ABE-D096-357D
+//   fingerprint                               -> fingerprint 1ABE-D096-357D-8C21
 //   answer HEX                                -> waiting CHANNEL | paired CHANNEL | bad
 //   report INPUT ACTIVE COUNTER AGE FRESH     -> report HEX   (once paired; sealed, as the board sends it)
 //   confirm INPUT ACTIVE COUNTER HEX          -> ok TIME EVERY REPEAT WALKUNTIL UPDATE PROVE FRESH | bad
@@ -49,8 +49,8 @@ int main() {
       size_t n;
       printf(parseHex(a, mac, 6, n) && n == 6 ? "ok\n" : "bad\n");
     } else if (cmd == "fingerprint") {
-      char f[15];
-      s2oFingerprint(pub, f);
+      char f[20];
+      s2oFingerprintLong(pub, f);
       printf("fingerprint %s\n", f);
     } else if (cmd == "hello" && sscanf(line, "%*s %u", &x) == 1) {
       uint8_t h[S2O_HELLO_LEN];

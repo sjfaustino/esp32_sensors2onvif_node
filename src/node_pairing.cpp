@@ -14,7 +14,13 @@ static Pairing kept;
 
 const Pairing& pairing() { return kept; }
 S2oKey nodeKey() { return {kept.nodeKey, S2O_NODE_KEY_LEN}; }
-void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[15]) { s2oFingerprint(key, out); }
+void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[FINGERPRINT_SIZE]) { s2oFingerprintLong(key, out); }
+
+void showFingerprint(const char* big, const char f[FINGERPRINT_SIZE]) {
+  char first[11];
+  snprintf(first, sizeof(first), "%.10s", f);
+  show(big, first, f + 10);
+}
 
 void loadPairing() {
   Preferences p;
@@ -85,10 +91,10 @@ bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_L
 }
 
 bool pairWithHub() {
-  char mine[15];
+  char mine[FINGERPRINT_SIZE];
   fingerprint(kept.nodePublic, mine);
   Serial.printf("Pairing. This node's fingerprint is %s: approve it on the hub's Nodes and pairing page once it shows there.\n", mine);
-  show("Pairing", mine, "approve on hub");
+  showFingerprint("Pairing", mine);
   uint32_t start = millis();
   while (millis() - start < PAIRING_FOR_S * 1000UL) {
     uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
@@ -100,10 +106,10 @@ bool pairWithHub() {
         kept.channel = channel;
         kept.paired = true;
         savePairing();
-        char theirs[15];
+        char theirs[FINGERPRINT_SIZE];
         fingerprint(hubPublic, theirs);
         Serial.printf("Paired, on channel %u. The hub's fingerprint is %s.\n", channel, theirs);
-        show("Paired", "hub's fingerprint", theirs);
+        showFingerprint("Hub", theirs);
         return true;
       }
       Serial.println("The hub has the node; waiting for it to be approved.");

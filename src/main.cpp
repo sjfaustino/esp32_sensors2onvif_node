@@ -173,7 +173,7 @@ void setup() {
   noteStart(kept, firstStart);
   if (firstStart) {
     kept.walkAtPowerUp = kept.restart == S2O_RESTART_POWER || kept.restart == S2O_RESTART_BUTTON;
-    char mine[15];
+    char mine[FINGERPRINT_SIZE];
     fingerprint(pairing().nodePublic, mine);
     Serial.printf("Sensor node %s, fingerprint %s, restart %u (%u so far).\n", VERSION, mine, (unsigned)kept.restart, (unsigned)kept.restarts);
   }

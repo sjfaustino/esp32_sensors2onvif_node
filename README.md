@@ -40,7 +40,7 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
 4. **Pair it.**
    1. On the hub's **Nodes and pairing** page, press **Add a sensor** and choose a sensor node. This opens pairing for 2
       minutes.
-   2. Reset the node. It prints its fingerprint, such as `1ABE-D096-357D`. Write it on the node's label.
+   2. Reset the node. It prints its fingerprint, such as `1ABE-D096-357D-8C21`. Write it on the node's label.
    3. The hub lists the node with that fingerprint. Approve it when they match, and name the sensor, such as "Back
       door".
    4. The node prints `Paired, on channel N`.
@@ -108,7 +108,7 @@ Nodes and pairing page under **Node firmware**, and the nodes update themselves 
 ## Pairing
 
 1. On the hub's Nodes and pairing page, press **Allow new nodes to pair for 2 minutes**.
-2. Start the node. On its serial console it prints its fingerprint, such as `1ABE-D096-357D`; write it on the node's
+2. Start the node. On its serial console it prints its fingerprint, such as `1ABE-D096-357D-8C21`; write it on the node's
    label. It says hello on each channel until the hub answers.
 3. The hub lists the node with that fingerprint. Approve it when they match. The node then pairs, prints the hub's
    fingerprint, and keeps the hub's address, channel and its own key in flash.

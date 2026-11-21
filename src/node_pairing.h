@@ -15,7 +15,11 @@ struct Pairing {
 void loadPairing();  // makes the node's key pair the first time
 const Pairing& pairing();
 S2oKey nodeKey();
-void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[15]);
+// As the hub shows it, "4F2A-91C7-03BD-5E77"; older labels have its first 12 characters.
+const int FINGERPRINT_SIZE = 20;
+void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[FINGERPRINT_SIZE]);
+// The screen holds 14 characters a line, so a fingerprint goes on two: its first two groups, then the rest.
+void showFingerprint(const char* big, const char fingerprint[FINGERPRINT_SIZE]);
 void forgetHub();
 void rememberChannel(uint8_t channel);  // the hub moved to another channel
 // Says hello on each channel in turn and returns the first good answer: from the hub it paired with, when paired, signed
