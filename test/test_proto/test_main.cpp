@@ -487,6 +487,8 @@ static void a_pulse_too_short_to_see_is_still_an_alert() {
   TEST_ASSERT_EQUAL(1, alerts);
 }
 
+void runUpdateTests();  // test_update.cpp
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(keys_and_fingerprint);
@@ -513,5 +515,6 @@ int main() {
   RUN_TEST(a_new_firmware_is_kept_or_undone);
   RUN_TEST(a_walk_test_shows_each_alert);
   RUN_TEST(a_pulse_too_short_to_see_is_still_an_alert);
+  runUpdateTests();
   return UNITY_END();
 }

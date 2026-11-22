@@ -8,7 +8,7 @@
 #include "node_io.h"
 #include "node_pairing.h"
 #include "node_radio.h"
-#include "s2o_fw_sig.h"
+#include "node_update_rules.h"
 #include "version.h"
 
 // The public half of the key that signs the node's firmware, as the hub's (hub/include/config.h). A node built to
@@ -19,7 +19,6 @@
 
 static const uint32_t UPDATE_MAX_S = 300;  // a firmware update that takes longer is given up
 static const uint32_t PART_WAIT_MS = 300;  // for the parts of an update the node asked for
-static const int UPDATE_TRIES = 3;         // fetches of one update that failed, before the node stops trying it
 
 // The hub finds this in the firmware file put on it, to learn the version it will offer the nodes.
 static constexpr char VERSION_MARK[] = S2O_NODE_IMAGE_MARK NODE_VERSION;
@@ -88,106 +87,87 @@ void undoFirmware() {
   esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
-// While it runs, the node watches nothing else, so it stops for any input.
+// The chip's other firmware slot, for NpUpdate: written as it comes, each piece of flash wiped just before, so no long
+// wipe holds up an alert.
+struct OtaSlot : NpFlash {
+  const esp_partition_t* target;
+  esp_ota_handle_t ota = 0;
+  explicit OtaSlot(const esp_partition_t* t) : target(t) {}
+  bool begin() override { return esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &ota) == ESP_OK; }
+  bool write(const uint8_t* data, size_t n) override { return esp_ota_write(ota, data, n) == ESP_OK; }
+  bool finish() override { return esp_ota_end(ota) == ESP_OK && esp_ota_set_boot_partition(target) == ESP_OK; }
+  void abort() override { esp_ota_abort(ota); }
+};
+
+// While it runs, the node watches nothing else, so it stops for any input. What to take and write, and whether to run
+// it, is NpUpdate's (node_update_rules.h); this carries the messages.
 void updateFirmware(NwKept& k) {
   const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
-  if (!target) return;
+  uint8_t key[32];
+  if (!target || !s2oFirmwareKey(FIRMWARE_PUBLIC_KEY, key)) return;
   watchAwake(UPDATE_MAX_S + 30);  // the update has its own limit; this catches it hanging
   Serial.println("Fetching a firmware update from the hub.");
-  uint32_t image = 0, size = 0, offset = 0, started = millis();
-  esp_ota_handle_t ota = 0;
-  // The file ends in a signature (s2o_fw_sig.h), held back from flash and checked before the update can start.
-  S2oFirmwareSig sig;
-  bool begun = false, failed = false, stop = false;
+  OtaSlot slot(target);
+  NpUpdateHistory history{k.refused, k.failedImage, k.failures};
+  NpUpdate update(slot, key, NODE_RELEASE, VERSION, target->size, history);
+  NpUpdate::Result result = NpUpdate::IGNORED;
+  uint32_t started = millis();
+  bool stopped = false, quiet = false;
   int silent = 0;
   const Pairing& hub = pairing();
   addPeer(hub.hubMac);
   setChannel(hub.channel);
-  while (!stop && !failed && !(begun && offset >= size)) {
+  while (result != NpUpdate::COMPLETE && result != NpUpdate::NOT_TAKEN && result != NpUpdate::FAILED) {
     if (anyInputOn()) {
       Serial.println("An input came on; the update stops, to report it.");
-      stop = true;
+      stopped = true;
       break;
     }
     if (millis() - started > UPDATE_MAX_S * 1000UL || silent > 10) {
-      failed = true;
+      quiet = true;
       break;
     }
     uint8_t ask[S2O_ASK_LEN];
-    s2oAsk(nodeKey(), ownMac(), image, begun ? offset : S2O_DESCRIBE, ask);
+    s2oAsk(nodeKey(), ownMac(), update.image(), update.begun() ? update.offset() : S2O_DESCRIBE, ask);
     clearHeard();
     esp_now_send(hub.hubMac, ask, sizeof(ask));
     bool progress = false;
     uint32_t askedAt = millis(), left;
     Heard h;
-    while (!failed && !stop && (left = npTimeLeft(askedAt, PART_WAIT_MS, millis())) > 0 && takeHeard(left, h)) {
+    while ((left = npTimeLeft(askedAt, PART_WAIT_MS, millis())) > 0 && takeHeard(left, h)) {
       S2oPart part;
       if (memcmp(h.from, hub.hubMac, 6) != 0 || !s2oReadPart(h.data, h.len, part) || !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len)) continue;
       if (part.offset == S2O_DESCRIBE) {
-        if (begun) {  // the hub has another update now: start again later
-          failed = true;
-          break;
-        }
-        image = part.image;
-        size = part.size;
-        Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)size);
-        if (npSameVersion(part.data, part.len, VERSION) || image == k.refused || (image == k.failedImage && k.failures >= UPDATE_TRIES) ||
-            size > target->size || !sig.begin(size)) {
-          Serial.println("Not taken: it is this version, it was undone or failed before, or it does not fit.");
-          k.updateReady = false;
-          stop = true;
-          break;
-        }
-        // Written as it comes, each piece of flash wiped just before, so no long wipe holds up an alert.
-        if (esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK) {
-          failed = true;
-          break;
-        }
-        begun = progress = true;
-        break;  // now for the first parts
+        Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)part.size);
+        result = update.described(part.image, part.size, part.data, part.len);
+        if (result == NpUpdate::NOT_TAKEN) Serial.println("Not taken: it is this version, it was undone or failed before, or it does not fit.");
+        progress = result == NpUpdate::TAKEN;
+        break;  // now for the first parts, or done
       }
-      if (!begun || part.image != image || part.offset != offset) continue;  // one missed before it: asked for again
-      size_t forFlash = sig.take((const uint8_t*)part.data, part.len);       // the signature at the end stays out of flash
-      if (forFlash && esp_ota_write(ota, part.data, forFlash) != ESP_OK) {
-        failed = true;
-        break;
-      }
-      offset += part.len;
+      result = update.part(part.image, part.offset, part.data, part.len);
+      if (result == NpUpdate::IGNORED) continue;  // one missed before it: asked for again
       progress = true;
-      if (offset >= size) break;
+      if (result != NpUpdate::PART_OK) break;
     }
     silent = progress ? 0 : silent + 1;
   }
-  if (begun && !failed && !stop && offset >= size) {
-    // Only firmware signed with the project's key as a node's, and no release older than this one, ever runs: a hub
-    // that is not the project's, or someone with its password, cannot put any other on the node. Refused, it is not
-    // fetched again.
-    uint8_t key[32];
-    if (!s2oFirmwareKey(FIRMWARE_PUBLIC_KEY, key) || !sig.good(key, S2O_FW_NODE_CONTEXT) || sig.release() < (int64_t)NODE_RELEASE) {
-      Serial.println("Not taken: the update is not signed for this node, or is an older release than this one.");
-      esp_ota_abort(ota);
-      k.failedImage = image;
-      k.failures = UPDATE_TRIES;
-      k.updateReady = false;
-      return;
-    }
-    // The image checks itself; then the chip starts it once. It stays only once a report reaches the hub.
-    if (esp_ota_end(ota) == ESP_OK && esp_ota_set_boot_partition(target) == ESP_OK) {
+  if (stopped || quiet) update.stop(quiet);
+  if (result == NpUpdate::COMPLETE) {
+    result = update.finish();
+    if (result == NpUpdate::RUN) {
+      // The image checked itself; the chip starts it once. It stays only once a report reaches the hub.
       Preferences p;
       p.begin("node", false);
-      p.putUInt("trying", image);
+      p.putUInt("trying", update.image());
       p.end();
       Serial.println("Updated; restarting into it. Unless it reaches the hub, it goes back to this firmware.");
       Serial.flush();
       esp_restart();
     }
-    begun = false;
-    failed = true;
+    if (result == NpUpdate::REFUSED) Serial.println("Not taken: the update is not signed for this node, or is an older release than this one.");
   }
-  if (begun) esp_ota_abort(ota);
-  if (failed) {
-    Serial.println("The update failed; it is tried again later.");
-    k.failures = image == k.failedImage ? k.failures + 1 : 1;
-    k.failedImage = image;
-  }
+  if (result == NpUpdate::NOT_TAKEN || result == NpUpdate::REFUSED) k.updateReady = false;
+  if (result == NpUpdate::FAILED || quiet) Serial.println("The update failed; it is tried again later.");
+  k.failedImage = history.failedImage;
+  k.failures = history.failures;
 }
