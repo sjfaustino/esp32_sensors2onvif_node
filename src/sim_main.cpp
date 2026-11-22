@@ -37,6 +37,8 @@ static std::string hex(const uint8_t* p, size_t n) {
   return out;
 }
 
+// The commands' numbers come from tools/hub_check.py, never from outside, so sscanf's lack of range errors is no risk.
+// NOLINTBEGIN(bugprone-unchecked-string-to-number-conversion,cert-err34-c)
 int main() {
   uint8_t mac[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x55}, priv[S2O_X25519_LEN], pub[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN] = {0};
   memset(priv, 0x11, sizeof(priv));  // a fixed key, so a run can be repeated
@@ -67,6 +69,7 @@ int main() {
     } else if (cmd == "answer" && sscanf(line, "%*s %599s", a) == 1) {
       uint8_t d[128], k[S2O_NODE_KEY_LEN], hubPublic[S2O_X25519_LEN], state = 0, channel = 0;
       size_t n;
+      // NOLINTNEXTLINE(bugprone-branch-clone): an answer whose signature fails is as bad as one that cannot be read
       if (!parseHex(a, d, sizeof(d), n) || !s2oReadAnswer(d, (int)n, state, channel, hubPublic)) {
         printf("bad\n");
       } else if (state == S2O_WAITING) {
@@ -154,7 +157,8 @@ int main() {
     } else {
       printf("unknown\n");
     }
-    fflush(stdout);
+    (void)fflush(stdout);
   }
   return 0;
 }
+// NOLINTEND(bugprone-unchecked-string-to-number-conversion,cert-err34-c)

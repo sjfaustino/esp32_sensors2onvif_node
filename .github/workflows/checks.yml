@@ -1,4 +1,4 @@
-# Runs the unit tests, builds the firmware for each board, and checks the node's messages against the hub's PC build,
+# Runs the unit tests with their coverage and clang-tidy, builds the firmware for each board, and checks the node's messages against the hub's PC build,
 # on each push. The messages come from the hub's project (lib/s2o_proto), the submodule in hub/, at the commit it is
 # pinned to. Windows, because the hub's PC build links Winsock.
 name: Checks
@@ -13,16 +13,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           submodules: true
           fetch-depth: 0  # tools/version.py names the firmware with git describe
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.12'
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: ~/.platformio
           key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'hub/platformio.ini') }}
@@ -39,6 +39,19 @@ jobs:
 
       - name: Unit tests
         run: pio test -e native
+
+      # clang-tidy's bug-finding checks over the node's code that builds on the PC; .clang-tidy says which, and why not the rest.
+      - name: Static analysis
+        run: |
+          pip install clang-tidy==23.1.4
+          pio run -e sim -t compiledb
+          python tools/tidy.py
+
+      - name: How much of the node's decisions the unit tests run
+        run: |
+          pip install gcovr==8.8
+          python tools/coverage.py
+          Get-Content .pio/coverage/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
 
       - name: Firmware for each board
         run: pio run -e esp32c6 -e esp32c3 -e esp32c3_oled -e esp32dev -e range_station

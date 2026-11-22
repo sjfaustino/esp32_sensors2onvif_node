@@ -28,3 +28,5 @@ hardware and whose Nodes and pairing page takes signed node firmware.
 
 - Unit tests of the messages and every decision a wake makes, an update's included; the node's message code checked
   against the hub's PC build on every push.
+- CI also runs clang-tidy's bug-finding checks and measures the unit tests' coverage of the node's decisions. Its
+  GitHub Actions are pinned to commits, and Dependabot proposes their updates. SECURITY.md and CONTRIBUTING.md.

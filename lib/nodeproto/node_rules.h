@@ -79,9 +79,9 @@ struct NpClock {
   // The hub's time now, as best known; 0 before the hub has said.
   int64_t hubNow(int64_t node) const { return synced ? hubAt + (int64_t)llround((double)(node - nodeAt) * r()) : 0; }
   // Seconds on the node's clock, as the hub would count them.
-  uint32_t real(int64_t nodeSeconds) const { return nodeSeconds <= 0 ? 0 : (uint32_t)((double)nodeSeconds * r() + 0.5); }
+  uint32_t real(int64_t nodeSeconds) const { return nodeSeconds <= 0 ? 0 : (uint32_t)llround((double)nodeSeconds * r()); }
   // How long on the node's clock lasts realSeconds on the hub's.
-  int64_t nodeSeconds(uint32_t realSeconds) const { return (int64_t)((double)realSeconds / r() + 0.5); }
+  int64_t nodeSeconds(uint32_t realSeconds) const { return (int64_t)llround((double)realSeconds / r()); }
 
   void sync(int64_t node, int64_t hub) {
     if (hub <= 0) return;

@@ -2,3 +2,5 @@
 .vscode/
 tools/__pycache__/
 include/version.h
+# Written by pio run -e sim -t compiledb, for tools/tidy.py
+compile_commands.json
