@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- The node seals its messages with XChaCha20-Poly1305, as the hub's newest firmware reads them; the hub still reads
+  the old form from nodes not updated yet. Pairing's X25519 is Monocypher's. It needs that hub.
+- A build with uncommitted changes ends its version in + in place of -modified, which made it too long for the hub.
 - `tools/flasher.py` flashes a node from the browser, from the newest release or your own builds, reads its fingerprint
   and prints its label.
 

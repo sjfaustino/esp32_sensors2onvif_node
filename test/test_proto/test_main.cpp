@@ -159,7 +159,8 @@ static void sealed_messages() {
   r.battery = 80;
   r.counter = 7;
   int len = s2oSeal({key, sizeof(key)}, MAC, 0x11223344, body, s2oReportBody(r, body), false, m);
-  TEST_ASSERT_EQUAL_STRING("0744332211bd9133a3e584d49750a42c9ee767185a68f21fe3b7906fbb0b", hex(m, len).c_str());  // as the hub's own test
+  // XChaCha20-Poly1305, as the hub's own test and its tools/s2o_seal.py make it.
+  TEST_ASSERT_EQUAL_STRING("0c44332211be6ba9b4e4764adf46f216b69ab9d168074cf109632c16f5b856258f12b8b7ea56", hex(m, len).c_str());
   S2oInfo i;
   i.everyS = 7200;
   i.saving = true;
@@ -170,8 +171,14 @@ static void sealed_messages() {
   i.refused = 5;
   s2oSetText(i.sensor, "RCWL-0516");
   s2oSetText(i.version, "3f\na1b0");
-  len = s2oSeal({key, sizeof(key)}, MAC, 9, body, s2oInfoBody(i, body), false, m);
-  TEST_ASSERT_EQUAL_STRING("0709000000e048190970740ba491dee93283007364bc4cc75cf51c1ff7ff21bb06a63fcf598ab11bde374e6b796cf1a6", hex(m, len).c_str());
+  int infoLen = s2oInfoBody(i, body);
+  len = s2oSeal({key, sizeof(key)}, MAC, 9, body, infoLen, false, m);
+  TEST_ASSERT_EQUAL(S2O_SEALED_HEAD + infoLen + S2O_SEALED_TAG, len);
+  uint8_t opened[S2O_INFO_MAX];
+  TEST_ASSERT_EQUAL(infoLen, s2oOpen({key, sizeof(key)}, MAC, m, len, false, opened, sizeof(opened)));  // the hub reads it back
+  TEST_ASSERT_EQUAL_MEMORY(body, opened, infoLen);
+  m[len - 1] ^= 1;
+  TEST_ASSERT_EQUAL(-1, s2oOpen({key, sizeof(key)}, MAC, m, len, false, opened, sizeof(opened)));  // and nothing changed on the way
 }
 
 static void firmware_parts() {

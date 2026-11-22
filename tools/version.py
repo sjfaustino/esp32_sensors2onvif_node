@@ -1,7 +1,8 @@
 """PlatformIO pre-build script: names the firmware after the git commit it is built from, as the hub's does.
 
 Writes include/version.h (not kept in git), only when the name changes, so an unchanged build stays fast. A tag such as
-v1.2.0 gives "v1.2.0"; without one, the commit, such as "c336d03". "-modified" means the build had uncommitted changes.
+v1.2.0 gives "v1.2.0"; without one, the commit, such as "c336d03". A "+" at the end means the build had uncommitted changes:
+short, as the hub takes a node's version of at most 24 characters.
 The node tells the hub this name, which its ESP-NOW page shows. NODE_RELEASE is the number of the newest release tag
 before the build, as the hub's (hub/tools/version.py): a node refuses an update signed with a lower one.
 """
@@ -13,7 +14,7 @@ Import('env')  # noqa: F821  (provided by PlatformIO)
 
 root = env.subst('$PROJECT_DIR')  # noqa: F821
 try:
-    version = subprocess.run(['git', 'describe', '--tags', '--always', '--dirty=-modified'], cwd=root,
+    version = subprocess.run(['git', 'describe', '--tags', '--always', '--dirty=+'], cwd=root,
                              capture_output=True, text=True, check=True, timeout=20).stdout.strip() or 'unknown'
 except (OSError, subprocess.SubprocessError):
     version = 'unknown'
