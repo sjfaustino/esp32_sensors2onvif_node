@@ -5,13 +5,18 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-22
+
+It speaks to the hub's 0.6.0 or later: update the hub first, as the hub's 0.5.0 cannot read this node's sealed
+messages. Nodes on 0.1.0 take it from the hub's Nodes and pairing page.
+
 - Each sealed message has a number of its own. An alert the hub had not confirmed kept its report number through later
   wakes, and was sealed with it again while its age changed: one number sealing two messages, which shows what both
   say and lets others be forged.
 - The node's info carries the number from the hub's last confirmation, so a recording of it cannot be played back
-  later to make the hub wait hours before missing the node. The hub uses it from its firmware after 0.5.0.
-- The node seals its messages with XChaCha20-Poly1305, as the hub's newest firmware reads them; the hub still reads
-  the old form from nodes not updated yet. Pairing's X25519 is Monocypher's. It needs that hub.
+  later to make the hub wait hours before missing the node. The hub uses it from its 0.6.0.
+- The node seals its messages with XChaCha20-Poly1305, as the hub reads them from its 0.6.0; the hub still reads
+  the old form from nodes not updated yet. Pairing's X25519 is Monocypher's.
 - A build with uncommitted changes ends its version in + in place of -modified, which made it too long for the hub.
 - `tools/flasher.py` flashes a node from the browser, from the newest release or your own builds, reads its fingerprint
   and prints its label.
