@@ -221,7 +221,8 @@ void setup() {
   uint16_t warmup = npSensorProfile(hardware().sensor).warmupS;
   if (warmup && firstStart && kept.restart == S2O_RESTART_POWER) {
     Serial.printf("Waiting %u s for the sensor to settle.\n", (unsigned)warmup);
-    while (millis() < warmup * 1000UL) delay(100);
+    while (!npSettled(millis(), warmup, tamperOpened())) delay(50);
+    if (millis() < warmup * 1000UL) Serial.println("The tamper switch opened; reporting it now.");
   }
   if (!startRadio()) {
     // Whatever came on stays waiting, through sleep, and is sent on the wake that gets the radio going: kept for that

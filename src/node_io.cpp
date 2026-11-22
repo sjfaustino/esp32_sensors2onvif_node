@@ -156,6 +156,12 @@ bool anyInputOn() {
   return false;
 }
 
+bool tamperOpened() {
+  for (int i = 0; i < INPUT_COUNT; i++)
+    if (INPUTS[i].number == NP_TAMPER_INPUT && (firedSince(i) || inputOn(INPUTS[i]))) return true;
+  return false;
+}
+
 void keepFiredForNextWake() {
   firedKept = firedMask;
   firedMask = 0;

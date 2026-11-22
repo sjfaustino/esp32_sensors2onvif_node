@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- The tamper switch is reported at once after power-up. The node waited out its sensor's warmup first, up to a minute for
+  an HC-SR501, so someone who cut its power and put it back had that long to open it unreported.
+
 ## [0.2.0] - 2026-11-22
 
 It speaks to the hub's 0.6.0 or later: update the hub first, as the hub's 0.5.0 cannot read this node's sealed

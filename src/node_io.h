@@ -22,6 +22,7 @@ void watchInputs(bool firstStart);
 bool takeFired(int i);        // an input came on since it was last taken, even for a moment; taken now
 bool firedSince(int i);       // the same, only looked at
 bool anyInputOn();            // one is on, or came on and went off again since it was taken
+bool tamperOpened();          // the tamper switch, if there is one, is open or opened since it was taken
 void keepFiredForNextWake();  // what came on waits for the next wake, which is not to come at once for it
 
 void led(uint8_t red, uint8_t green);

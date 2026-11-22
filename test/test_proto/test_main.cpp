@@ -453,6 +453,10 @@ static void hardware_settings_from_the_hub_are_fetched_and_restarted_into() {
 static void each_sensor_and_battery_is_known_and_settings_are_checked() {
   TEST_ASSERT_EQUAL_STRING("RCWL-0516", npSensorProfile(S2O_SENSOR_RCWL0516).name);
   TEST_ASSERT_EQUAL(60, npSensorProfile(S2O_SENSOR_HC_SR501).warmupS);
+  TEST_ASSERT_FALSE(npSettled(10000, 60, false));  // still settling
+  TEST_ASSERT_TRUE(npSettled(10000, 60, true));    // but the tamper switch opened: report now
+  TEST_ASSERT_TRUE(npSettled(60000, 60, false));
+  TEST_ASSERT_TRUE(npSettled(0, 0, false));
   TEST_ASSERT_FALSE(npSensorProfile(S2O_SENSOR_GENERIC_LOW).activeHigh);
   TEST_ASSERT_TRUE(npSensorProfile(99).activeHigh);  // unknown: generic, active high
   TEST_ASSERT_EQUAL(4200, npCell(S2O_CELL_LITHIUM).fullMv);

@@ -17,6 +17,12 @@ struct NpSensorProfile {
   uint16_t warmupS;  // seconds after power-up while its output means nothing
 };
 NpSensorProfile npSensorProfile(uint8_t kind);  // S2oSensorKind; an unknown one reads as a generic, active high
+// Whether the wait after power-up for the sensor to settle is over: its time is up, or the tamper switch opened, which
+// means something at once, whatever the sensor says. Someone who cuts a node's power and puts it back must not get the
+// sensor's warmup, up to a minute, to open the node unreported.
+inline bool npSettled(uint32_t elapsedMs, uint16_t warmupS, bool tamperOpened) {
+  return tamperOpened || elapsedMs >= (uint32_t)warmupS * 1000u;
+}
 
 // A battery read through a divider of two equal resistors, so the pin sees half its voltage. Below stopMv the node sends a
 // last report and then only checks the battery until it is back at resumeMv.
