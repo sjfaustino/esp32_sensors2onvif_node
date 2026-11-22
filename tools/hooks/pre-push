@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs CI's quick checks before a push, with the hub's tools/precheck.py from the hub/ submodule, so a push CI would
+# refuse for its style never leaves this PC. Used once git is told: git config core.hooksPath tools/hooks.
+# To push anyway: git push --no-verify.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+for python in py python3 python; do
+  if command -v "$python" >/dev/null 2>&1; then
+    exec "$python" hub/tools/precheck.py --root .
+  fi
+done
+echo "pre-push: no Python found to run hub/tools/precheck.py" >&2
+exit 1

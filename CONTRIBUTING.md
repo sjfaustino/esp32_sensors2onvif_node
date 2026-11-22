@@ -17,7 +17,8 @@ pio run -e sim -t compiledb   # then python tools/tidy.py: clang-tidy's checks, 
 python tools/coverage.py      # how much of lib/nodeproto the unit tests run: .pio/coverage/report/index.html
 ```
 
-C++ follows `.clang-format` (`clang-format -i` on what you changed). What a wake decides goes in `lib/nodeproto`, with
+C++ follows `.clang-format` (`clang-format -i` on what you changed); `python hub/tools/precheck.py --root .` checks it as
+CI does, and runs before each push once you have run `git config core.hooksPath tools/hooks`. What a wake decides goes in `lib/nodeproto`, with
 the board behind `NwBoard` and the flash behind `NpFlash`, so the PC tests can run it; `src/` is the board.
 
 ## Releases

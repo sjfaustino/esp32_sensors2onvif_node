@@ -39,7 +39,7 @@ jobs:
       - name: C++ style
         run: |
           pip install clang-format==19.1.7
-          clang-format --dry-run --Werror $(git ls-files '*.cpp' '*.h')
+          python hub/tools/precheck.py --root .  # the same check as the pre-push hook
 
       - name: Unit tests
         run: pio test -e native
