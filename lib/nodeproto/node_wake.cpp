@@ -102,7 +102,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
 
   // Waiting alerts first, oldest first, each saying how long ago it happened, until one goes unconfirmed. The age is in
   // the hub's seconds, as the node's clock runs fast or slow.
-  bool ok = true, alerted = false;
+  bool ok = true, alerted = false, shown = false;
   while (ok && k.waiting.count) {
     S2oReport r;
     r.input = k.waiting.items[0].input;
@@ -116,7 +116,10 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
       k.responseMs = (uint16_t)(took < 65000 ? took : 65000);
     }
     bool walking = walkTest(k, c, now);
-    if (walking) b.showSignal(ok);
+    if (walking) {
+      b.showSignal(ok);
+      shown = true;
+    }
     if (!ok) break;
     alerted = true;
     if (walking) k.infoDue = true;  // so the hub shows how long it took, while someone walks the area
@@ -151,6 +154,9 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     k.lastRegularAt = now;
     k.regularSent = true;
   }
+  // After a power-up or the reset button, the LED says at once whether the hub heard the node, and how well, even with
+  // no alert to show it with: pressing reset is how to check a node where it is mounted.
+  if (firstStart && k.walkAtPowerUp && !shown) b.showSignal(ok);
   if (ok && (regular || firstStart || k.infoDue)) {
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;

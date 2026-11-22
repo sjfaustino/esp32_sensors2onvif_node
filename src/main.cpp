@@ -211,6 +211,7 @@ void setup() {
   if (firstStart && digitalRead(FORGET_BUTTON_PIN) == LOW) {
     forgetHub();
     Serial.println("Forgot the hub; pairing again.");
+    blink(40, 0, 5, 80, 80);  // five fast red
   }
   // Some sensors' outputs mean nothing for a while after power-up; on later wakes the sensor has stayed powered.
   uint16_t warmup = npSensorProfile(hardware().sensor).warmupS;

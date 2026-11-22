@@ -25,6 +25,8 @@ bool anyInputOn();            // one is on, or came on and went off again since 
 void keepFiredForNextWake();  // what came on waits for the next wake, which is not to come at once for it
 
 void led(uint8_t red, uint8_t green);
+// times flashes of red and green, each on for onMs and off for offMs: the node's signs, as the README's table lists them.
+void blink(uint8_t red, uint8_t green, int times, int onMs, int offMs);
 void show(const char* big, const char* small);  // the screen, on boards with one; nothing on the others
 void show(const char* big, const char* small, const char* smaller);
 void showPair(const char* first, const char* second, const char* small);

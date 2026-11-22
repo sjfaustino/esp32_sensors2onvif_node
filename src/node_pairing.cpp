@@ -110,9 +110,13 @@ bool pairWithHub() {
         fingerprint(hubPublic, theirs);
         Serial.printf("Paired, on channel %u. The hub's fingerprint is %s.\n", channel, theirs);
         showFingerprint("Hub", theirs);
+        blink(0, 40, 3, 150, 150);  // paired: three green
         return true;
       }
       Serial.println("The hub has the node; waiting for it to be approved.");
+      blink(40, 40, 2, 80, 150);  // the hub has it: two yellow, until approved
+    } else {
+      blink(40, 40, 1, 80, 0);  // looking for the hub: one yellow
     }
     delay(2000);
   }

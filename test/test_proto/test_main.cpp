@@ -467,6 +467,27 @@ static void each_sensor_and_battery_is_known_and_settings_are_checked() {
   TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
 }
 
+// After a power-up or reset, the LED says whether the hub heard the first report, alert or not: how to check a node
+// where it is mounted. Once, and not after a wake from sleep.
+static void a_reset_shows_whether_the_hub_heard_the_node() {
+  Wake w;
+  w.k.walkAtPowerUp = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.signals);  // the regular report's signal, with nothing to alert
+  w.b.clock += 60;
+  w.run();
+  TEST_ASSERT_EQUAL(1, w.b.signals);  // a later wake with nothing to say shows nothing
+  Wake away;
+  away.k.walkAtPowerUp = true;
+  away.b.hubThere = false;
+  away.run(true);
+  TEST_ASSERT_EQUAL(1, away.b.signals);  // not heard: the long red
+  Wake alert;
+  alert.k.walkAtPowerUp = true;
+  alert.b.inputs[0] = true;
+  alert.run(true);
+  TEST_ASSERT_EQUAL(1, alert.b.signals);  // an alert's signal stands for both
+}
 static void an_update_only_with_nothing_else_to_do() {
   Wake w;
   w.b.answer.update = true;
@@ -583,6 +604,7 @@ int main() {
   RUN_TEST(a_walk_test_shows_each_alert);
   RUN_TEST(a_pulse_too_short_to_see_is_still_an_alert);
   RUN_TEST(hardware_settings_from_the_hub_are_fetched_and_restarted_into);
+  RUN_TEST(a_reset_shows_whether_the_hub_heard_the_node);
   RUN_TEST(each_sensor_and_battery_is_known_and_settings_are_checked);
   runUpdateTests();
   return UNITY_END();

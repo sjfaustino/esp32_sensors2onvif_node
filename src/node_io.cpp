@@ -95,6 +95,15 @@ void led(uint8_t r, uint8_t g) {
 #endif
 }
 
+void blink(uint8_t r, uint8_t g, int times, int onMs, int offMs) {
+  for (int i = 0; i < times; i++) {
+    led(r, g);
+    delay(onMs);
+    led(0, 0);
+    delay(offMs);
+  }
+}
+
 // ---- the inputs ----
 
 bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }

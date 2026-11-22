@@ -165,6 +165,22 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
   each, with nobody near. If it fires while sending but not while quiet, mount it further from the antenna and test
   again. It sends far more than in use, so a node that passes is safe. Set it back to 0 afterwards.
 
+## What its light says
+
+On a board with an LED, the ESP32-C6 DevKit's RGB one or a C3 SuperMini's blue one, which shows every colour as on:
+
+| Light | When | Meaning |
+|---|---|---|
+| One short yellow flash every 2 s | Pairing | Looking for the hub. Allow pairing on the hub. |
+| Two short yellow flashes every 2 s | Pairing | The hub has the node: approve it there, once the fingerprints match. |
+| Three green flashes | Pairing | Paired. |
+| Five fast red flashes | Starting, with BOOT held | It forgot the hub, and pairs again. |
+| 3, 2 or 1 flashes: green, yellow or red | After power-up or reset, and after each alert for 10 minutes (the walk test) | The hub heard it, with a strong, fair or weak signal. |
+| Red for a second | Likewise | The hub did not answer: out of range, the hub off, or another channel. |
+| Nothing | Otherwise | Asleep, to save the battery and not give the node away. |
+
+To check a mounted node, press its reset button: the first flashes say whether the hub hears it from there.
+
 ## What it does each time it wakes
 
 - **The sensor fired:** it sends an alert, again with the same report number every 300 ms until the hub confirms it. If

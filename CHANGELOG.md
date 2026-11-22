@@ -5,9 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-11-22
 
-The first numbered release. It needs a hub of the same day's release or later, whose Sensors page sets each node's
+The first numbered release. It speaks to the hub's 0.5.0 or later, whose Sensors page sets each node's
 hardware and whose Nodes and pairing page takes signed node firmware.
 
 ### The node
@@ -21,6 +21,8 @@ hardware and whose Nodes and pairing page takes signed node firmware.
 - Updates its firmware from the hub over ESP-NOW, and runs only firmware signed with the project's key as a node's, and
   no release older than its own. It keeps a new firmware once it has reached the hub, and otherwise goes back.
 - Reports its battery, saves it when low and stops before it is flat; tells the hub why it last restarted, and how often.
+- Its light says what it is doing: looking for the hub, waiting for approval, paired, forgetting the hub, and after
+  power-up or reset whether the hub heard it and how well (the README's table).
 - A walk test on its LED, a range test against the hub or a range station, and a test for a radar set off by the
   node's own radio.
 
