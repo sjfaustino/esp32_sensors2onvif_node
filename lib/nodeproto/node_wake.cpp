@@ -39,6 +39,8 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
   }
   k.walkUntil = h.walkUntil;
   k.updateReady = h.update;
+  k.hardwareWaiting = h.hardware;
+  if (!h.hardware) k.hardwareTries = 0;
   k.fresh = h.fresh;
   if (b.underTest()) {
     b.keepFirmware();
@@ -65,6 +67,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   // so it holds even if the node is put to sleep for being awake too long.
   bool stopping = mv >= 0 && mv < c.stopMv;
   k.stopped = stopping;
+  if (firstStart) k.hardwareTries = 0;  // the hub's hardware settings get fresh tries after a restart
 
   // New activations join the queue, with the time they happened; one that stays on is one activation. A pulse that came
   // and went, too short to still be on now, is one as well: it is reported as an alert and then as gone off.
@@ -151,6 +154,18 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   if (ok && (regular || firstStart || k.infoDue)) {
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;
+  }
+
+  // Hardware settings made on the hub: the node takes them by restarting into them, with nothing left to report. A few
+  // tries, so settings it cannot take, or a hub that does not answer, do not keep it awake each wake.
+  if (ok && k.hardwareWaiting && !anyOn && !k.waiting.count && k.hardwareTries < c.hardwareTries) {
+    k.hardwareTries++;
+    if (b.fetchHardware()) {
+      k.hardwareWaiting = false;
+      k.hardwareTries = 0;
+      sleep.restart = true;
+      return sleep;
+    }
   }
 
   // An update only with nothing to report and battery to spare. An input that comes on stops it, and the node wakes at

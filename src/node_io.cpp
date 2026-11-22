@@ -4,22 +4,21 @@
 #include <esp_sleep.h>
 #include <esp_timer.h>
 #include <sdkconfig.h>
+#include "node_hardware.h"
+#include "node_hw.h"
 #include "node_wake.h"
 
-const Input INPUTS[] = {
-    {SENSOR_PIN, SENSOR_ACTIVE_HIGH == 1, INPUT_NUMBER},
-#if TAMPER_PIN >= 0
-    {TAMPER_PIN, true, TAMPER_INPUT},
-#endif
-};
-const int INPUT_COUNT = sizeof(INPUTS) / sizeof(INPUTS[0]);
-static_assert(sizeof(INPUTS) / sizeof(INPUTS[0]) <= NW_MAX_INPUTS, "more inputs than a wake handles");
-#if TAMPER_PIN >= 0 && CONFIG_IDF_TARGET_ESP32 && !SENSOR_ACTIVE_HIGH
-#error "a classic ESP32 wakes on its pins all the same way, so with a tamper switch the sensor's output must go high"
-#endif
+Input INPUTS[NW_MAX_INPUTS];
+int INPUT_COUNT = 0;
 
 void ioBegin() {
-  for (const Input& in : INPUTS) pinMode(in.pin, INPUT);
+  // A tamper switch goes high when opened; on a classic ESP32, which wakes on all its pins one way, the hardware
+  // settings allow one only with a sensor whose output goes high too (s2oHardwareValid).
+  const S2oHardware& hw = hardware();
+  INPUTS[0] = {hw.sensorPin, npSensorProfile(hw.sensor).activeHigh, NP_SENSOR_INPUT};
+  INPUT_COUNT = 1;
+  if (hw.tamperPin != S2O_PIN_NONE) INPUTS[INPUT_COUNT++] = {hw.tamperPin, true, NP_TAMPER_INPUT};
+  for (int i = 0; i < INPUT_COUNT; i++) pinMode(INPUTS[i].pin, INPUT);
   pinMode(FORGET_BUTTON_PIN, INPUT_PULLUP);
 #if LED_PIN >= 0 && !LED_RGB
   digitalWrite(LED_PIN, LED_ACTIVE_LOW ? HIGH : LOW);  // off before it drives the pin, so it does not flash at each wake
@@ -143,8 +142,8 @@ void watchInputs(bool firstStart) {
 
 bool anyInputOn() {
   if (firedMask) return true;  // came on and went off again, during an update
-  for (const Input& in : INPUTS)
-    if (inputOn(in)) return true;
+  for (int i = 0; i < INPUT_COUNT; i++)
+    if (inputOn(INPUTS[i])) return true;
   return false;
 }
 
@@ -156,7 +155,7 @@ void keepFiredForNextWake() {
 // ---- sleep ----
 
 void sleepMs(uint64_t ms, bool wakeOnInputs) {
-  for (const Input& in : INPUTS) detachInterrupt(in.pin);
+  for (int i = 0; i < INPUT_COUNT; i++) detachInterrupt(INPUTS[i].pin);
   // A pulse caught since the wake read the inputs: kept, and the node wakes again at once to report it.
   if (wakeOnInputs && firedMask) {
     firedKept = firedMask;
@@ -164,7 +163,8 @@ void sleepMs(uint64_t ms, bool wakeOnInputs) {
   }
   if (ms) esp_sleep_enable_timer_wakeup(ms * 1000ULL);
   uint64_t mask = 0, high = 0;
-  for (const Input& in : INPUTS) {
+  for (int i = 0; i < INPUT_COUNT; i++) {
+    const Input& in = INPUTS[i];
     if (!wakeOnInputs || inputOn(in)) continue;
     mask |= 1ULL << in.pin;
     if (in.activeHigh) high |= 1ULL << in.pin;
@@ -175,7 +175,7 @@ void sleepMs(uint64_t ms, bool wakeOnInputs) {
     if (high) esp_deep_sleep_enable_gpio_wakeup(high, ESP_GPIO_WAKEUP_GPIO_HIGH);
     if (mask & ~high) esp_deep_sleep_enable_gpio_wakeup(mask & ~high, ESP_GPIO_WAKEUP_GPIO_LOW);
 #elif CONFIG_IDF_TARGET_ESP32
-    // Every pin the same way; the #error above makes sure they are, or that there is just one.
+    // Every pin the same way; the hardware settings make sure they are, or that there is just one.
     esp_sleep_enable_ext1_wakeup_io(mask, high ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ALL_LOW);
 #else
     // Each pin its own way: the pins added by each call keep the level they were added with.

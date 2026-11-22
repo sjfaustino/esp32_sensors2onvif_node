@@ -1,7 +1,9 @@
-// What to change for each node. Everything else follows from these.
+// The node's settings. Its hardware (the sensor, and the pins of the sensor, a tamper switch and the battery) is set for
+// each node on the hub's Sensors page, under Hardware, and kept in the node's flash, so one firmware serves every node of
+// a chip; the values here are only what a node runs until the hub sets them. The rest is the same for every node built.
 #pragma once
 
-// The kind of sensor: one of the profiles in sensors.h, which also says how to power and mount each.
+// The kind of sensor, until the hub sets it: one of those in sensors.h. docs/hardware.md says how to power and mount each.
 #define SENSOR SENSOR_RCWL0516
 #include "sensors.h"  // after SENSOR, which it reads
 
@@ -15,28 +17,21 @@
 #endif
 // With a screen (the esp32c3_oled build), GPIO 5 and 6 are its wires: keep the sensor, tamper switch and battery off them.
 
-#define INPUT_NUMBER 1  // this sensor's input on the node, as the hub lists it
-
 // A tamper switch, reported as its own input: -1 for none. Wire a switch that is closed while the case is shut and the
 // node is on the wall, from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the
 // node off the wall or cutting the wire lets the pin go high, which is an alert. The resistor costs 3 uA while closed;
 // the chip's own pull-up would cost some 70. A pin that can wake the chip, as for the sensor. On a classic ESP32 it
 // needs a sensor whose output goes high, as both must wake the chip the same way.
-#define TAMPER_PIN -1
-#define TAMPER_INPUT (INPUT_NUMBER + 1)
+#define TAMPER_PIN -1  // the hub lists it as the node's input 2, the sensor as 1
 
 // The battery, through a divider into an ADC pin (GPIO 0 to 4 on an ESP32-C3); -1 for none, which reports the battery
 // as unknown. Use large resistors, such as 1 MOhm and 1 MOhm with 100 nF across the lower one: the divider draws current
 // all the time, 2 uA so, against 21 uA with two of 100 kOhm, while the chip sleeps on some 10.
 #define BATTERY_PIN -1
-#define BATTERY_DIVIDER 2.0f   // battery voltage over pin voltage
-#define BATTERY_EMPTY_MV 3300  // a lithium cell, such as an 18650: 0% here
-#define BATTERY_FULL_MV 4200   // and 100% here
-// Below BATTERY_STOP_MV the radio's surge could restart the chip again and again, so the node sends a last report, then
-// only checks the battery every BATTERY_CHECK_S, watching nothing, until it is back at BATTERY_RESUME_MV: a solar panel
-// brings it back by itself. The hub reports it silent meanwhile.
-#define BATTERY_STOP_MV 3200
-#define BATTERY_RESUME_MV 3400
+#define BATTERY_CELL 1  // 1 a lithium-ion or lithium-polymer cell, such as an 18650; 2 lithium iron phosphate (LiFePO4)
+// Near empty the radio's surge could restart the chip again and again, so the node sends a last report, then only checks
+// the battery every BATTERY_CHECK_S, watching nothing, until it has charge again: a solar panel brings it back by
+// itself. The hub reports it silent meanwhile. Each kind of cell's voltages are in lib/nodeproto/node_hardware.cpp.
 #define BATTERY_CHECK_S 3600
 
 // How often the node reports with nothing to report, so the hub can tell it is alive. The node tells the hub this time,

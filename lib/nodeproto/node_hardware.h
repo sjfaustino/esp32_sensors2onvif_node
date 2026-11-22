@@ -1,0 +1,34 @@
+// The node's hardware, as decisions without the board: what each kind of sensor needs, what each kind of battery reads
+// at empty and full, and whether settings from the hub may replace those the node runs. The settings themselves are the
+// hub's S2oHardware (hub/lib/s2o_proto/s2o_messages.h): set for each node on the hub's Sensors page, kept in the node's
+// flash, and include/config.h's until the hub sets them.
+#pragma once
+#include <stdint.h>
+#include "s2o_messages.h"
+
+// The sensor is input 1 on the hub, and a tamper switch input 2, whichever pins they are on.
+const uint8_t NP_SENSOR_INPUT = 1, NP_TAMPER_INPUT = 2;
+
+// What a kind of sensor needs, from the modules' usual datasheets and common experience: docs/hardware.md says how to
+// power and mount each.
+struct NpSensorProfile {
+  const char* name;  // as the hub's pages show the node's sensor
+  bool activeHigh;   // its output goes high while it detects; else low
+  uint16_t warmupS;  // seconds after power-up while its output means nothing
+};
+NpSensorProfile npSensorProfile(uint8_t kind);  // S2oSensorKind; an unknown one reads as a generic, active high
+
+// A battery read through a divider of two equal resistors, so the pin sees half its voltage. Below stopMv the node sends a
+// last report and then only checks the battery until it is back at resumeMv.
+const float NP_BATTERY_DIVIDER = 2.0f;
+struct NpCell {
+  int emptyMv, fullMv, stopMv, resumeMv;
+};
+NpCell npCell(uint8_t cell);  // S2oCell; for none, a lithium cell's, never used as no pin is read
+
+// Whether settings from the hub may replace those the node runs: newer than them, so a recording played back cannot set
+// them back, able to work on this chip (s2oHardwareValid), and on no pin the board itself uses, one bit per GPIO in
+// boardPins: its screen, LED or forget button, which the hub cannot know of. why says what is not.
+bool npTakeHardware(const S2oHardware& runs, const S2oHardware& offered, uint16_t chip, uint64_t boardPins, const char** why);
+// Whether settings can work on this chip and this board: npTakeHardware without the number.
+bool npHardwareFits(const S2oHardware& hw, uint16_t chip, uint64_t boardPins, const char** why);

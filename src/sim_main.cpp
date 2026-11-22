@@ -5,14 +5,19 @@
 //   fingerprint                               -> fingerprint 1ABE-D096-357D-8C21
 //   answer HEX                                -> waiting CHANNEL | paired CHANNEL | bad
 //   report INPUT ACTIVE COUNTER AGE FRESH     -> report HEX   (once paired; sealed, as the board sends it)
-//   confirm INPUT ACTIVE COUNTER HEX          -> ok TIME EVERY REPEAT WALKUNTIL UPDATE PROVE FRESH | bad
-//   info EVERY SAVING SENSOR VERSION          -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts)
+//   confirm INPUT ACTIVE COUNTER HEX          -> ok TIME EVERY REPEAT WALKUNTIL UPDATE PROVE FRESH HARDWARE | bad
+//   info EVERY SAVING SENSOR VERSION          -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts,
+//                                                with the hardware it runs)
+//   hwask                                     -> hwask HEX    (for the hardware settings the hub has)
+//   hw HEX                                    -> hw NUMBER,SENSOR,SENSORPIN,TAMPERPIN,BATTERYPIN,CELL | refused WHY | bad
+//                                                (taken as the board takes them: newer, and able to work on a C6)
 //   ask IMAGE OFFSET                          -> ask HEX      (a firmware part; OFFSET 4294967295 to describe)
 //   part HEX                                  -> part IMAGE SIZE OFFSET DATAHEX | bad
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include "node_hardware.h"
 #include "s2o_messages.h"
 
 static bool parseHex(const std::string& text, uint8_t* out, size_t max, size_t& len) {
@@ -39,6 +44,9 @@ int main() {
   const S2oKey nodeKey = {key, sizeof(key)};
   bool paired = false;
   uint32_t number = 1000;  // for the sealed info
+  S2oHardware hw;          // what the node runs: an RCWL-0516 on GPIO 2, until the hub sets other settings
+  hw.sensor = S2O_SENSOR_RCWL0516;
+  hw.sensorPin = 2;
   char line[1024];
   while (fgets(line, sizeof(line), stdin)) {
     char word[16] = "", a[600] = "", b[64] = "";
@@ -90,6 +98,8 @@ int main() {
       info.chip = 13;
       s2oSetText(info.sensor, a);
       s2oSetText(info.version, b);
+      info.hasHardware = true;
+      info.hardware = hw;
       uint8_t body[S2O_INFO_MAX], m[S2O_SEALED_EXTRA + S2O_INFO_MAX];
       int len = s2oSeal(nodeKey, mac, number++, body, s2oInfoBody(info, body), false, m);
       printf("info %s\n", hex(m, len).c_str());
@@ -107,10 +117,28 @@ int main() {
                              : n == (size_t)S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey, mac, d, (int)n) &&
                                    s2oReadConfirmation(d, S2O_CONFIRMATION_BODY, r, h));
       if (ok)
-        printf("ok %u %u %u %u %u %u %u\n", (unsigned)h.hubTime, (unsigned)h.everyS, (unsigned)h.repeatS, (unsigned)h.walkUntil, h.update ? 1u : 0u,
-               h.prove ? 1u : 0u, (unsigned)h.fresh);
+        printf("ok %u %u %u %u %u %u %u %u\n", (unsigned)h.hubTime, (unsigned)h.everyS, (unsigned)h.repeatS, (unsigned)h.walkUntil,
+               h.update ? 1u : 0u, h.prove ? 1u : 0u, (unsigned)h.fresh, h.hardware ? 1u : 0u);
       else
         printf("bad\n");
+    } else if (cmd == "hwask") {
+      uint8_t m[S2O_HARDWARE_ASK_LEN];
+      s2oHardwareAsk(nodeKey, mac, m);
+      printf("hwask %s\n", hex(m, sizeof(m)).c_str());
+    } else if (cmd == "hw" && sscanf(line, "%*s %599s", a) == 1) {
+      uint8_t d[64];
+      size_t n;
+      S2oHardware offered;
+      const char* why = nullptr;
+      if (!parseHex(a, d, sizeof(d), n) || n != (size_t)S2O_HARDWARE_LEN || !s2oSignatureOk(nodeKey, mac, d, (int)n) ||
+          !s2oReadHardware(d, S2O_HARDWARE_BODY, offered))
+        printf("bad\n");
+      else if (!npTakeHardware(hw, offered, S2O_CHIP_ESP32C6, 1ULL << 8 | 1ULL << 9, &why))  // a C6 DevKit's LED and BOOT button
+        printf("refused %s\n", why);
+      else {
+        hw = offered;
+        printf("hw %u,%u,%u,%u,%u,%u\n", (unsigned)hw.number, hw.sensor, hw.sensorPin, hw.tamperPin, hw.batteryPin, hw.cell);
+      }
     } else if (cmd == "ask" && sscanf(line, "%*s %u %u", &x, &y) == 2) {
       uint8_t m[S2O_ASK_LEN];
       s2oAsk(nodeKey, mac, x, y, m);

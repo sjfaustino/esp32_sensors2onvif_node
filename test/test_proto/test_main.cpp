@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "node_hardware.h"
 #include "node_rules.h"
 #include "node_wake.h"
 #include "s2o_messages.h"
@@ -288,6 +289,12 @@ struct FakeBoard : NwBoard {
   }
   void undoFirmware() override { undone++; }
   void updateFirmware(NwKept&) override { updates++; }
+  int hardwareFetches = 0;
+  bool hardwareTaken = false;  // the hub's settings are newer and can work here
+  bool fetchHardware() override {
+    hardwareFetches++;
+    return hardwareTaken;
+  }
 };
 
 struct Wake {
@@ -398,6 +405,66 @@ static void a_low_battery_reports_less_and_a_flat_one_stops() {
   TEST_ASSERT_TRUE(nwStillFlat(w.k, w.config, 3300, s));  // still not back at 3.4 V
   TEST_ASSERT_FALSE(nwStillFlat(w.k, w.config, 3450, s));
   TEST_ASSERT_FALSE(w.k.stopped);
+}
+
+// Hardware settings the hub has for the node: fetched with nothing else to report, restarted into once taken, and
+// asked for only a few times when they cannot be taken, until the node restarts or the hub stops offering them.
+static void hardware_settings_from_the_hub_are_fetched_and_restarted_into() {
+  Wake w;
+  w.b.answer.hardware = true;
+  w.b.hardwareTaken = true;
+  NwSleep s = w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.hardwareFetches);
+  TEST_ASSERT_TRUE(s.restart);
+  Wake on;
+  on.b.answer.hardware = true;
+  on.b.inputs[0] = true;
+  TEST_ASSERT_FALSE(on.run(true).restart);  // not while an input is on
+  TEST_ASSERT_EQUAL(0, on.b.hardwareFetches);
+  Wake no;
+  no.b.answer.hardware = true;
+  for (int i = 0; i < 5; i++) {
+    no.b.clock += 10;
+    TEST_ASSERT_FALSE(no.run(i == 0).restart);
+  }
+  TEST_ASSERT_EQUAL(3, no.b.hardwareFetches);  // then it stops asking
+  no.b.clock += 10;
+  no.run(true);  // until the node restarts
+  TEST_ASSERT_EQUAL(4, no.b.hardwareFetches);
+  // Or the hub no longer has other settings, as its next confirmation says: here with a regular report, 3 h on. A wake
+  // that sends nothing hears nothing, so goes on with what the last confirmation said.
+  no.b.answer.hardware = false;
+  no.b.clock += 3 * 3600;
+  no.run();
+  TEST_ASSERT_EQUAL(4, no.b.hardwareFetches);
+  no.b.answer.hardware = true;  // new settings: the flag comes with this wake's confirmation, and the fetch follows
+  no.b.clock += 3 * 3600;
+  no.run();
+  TEST_ASSERT_EQUAL(5, no.b.hardwareFetches);
+}
+
+static void each_sensor_and_battery_is_known_and_settings_are_checked() {
+  TEST_ASSERT_EQUAL_STRING("RCWL-0516", npSensorProfile(S2O_SENSOR_RCWL0516).name);
+  TEST_ASSERT_EQUAL(60, npSensorProfile(S2O_SENSOR_HC_SR501).warmupS);
+  TEST_ASSERT_FALSE(npSensorProfile(S2O_SENSOR_GENERIC_LOW).activeHigh);
+  TEST_ASSERT_TRUE(npSensorProfile(99).activeHigh);  // unknown: generic, active high
+  TEST_ASSERT_EQUAL(4200, npCell(S2O_CELL_LITHIUM).fullMv);
+  TEST_ASSERT_EQUAL(3400, npCell(S2O_CELL_LIFEPO4).fullMv);
+  S2oHardware runs, offered;
+  runs.number = 3;
+  runs.sensorPin = 2;
+  offered = runs;
+  offered.number = 4;
+  offered.sensor = S2O_SENSOR_HC_SR501;
+  const char* why = nullptr;
+  TEST_ASSERT_TRUE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
+  TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 1ULL << 2, &why));  // a pin the board uses itself
+  offered.number = 3;                                                                   // not newer: a recording played back
+  TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
+  TEST_ASSERT_NOT_NULL(why);
+  offered.number = 4;
+  offered.sensorPin = 8;  // the C6's LED, which cannot wake it
+  TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
 }
 
 static void an_update_only_with_nothing_else_to_do() {
@@ -515,6 +582,8 @@ int main() {
   RUN_TEST(a_new_firmware_is_kept_or_undone);
   RUN_TEST(a_walk_test_shows_each_alert);
   RUN_TEST(a_pulse_too_short_to_see_is_still_an_alert);
+  RUN_TEST(hardware_settings_from_the_hub_are_fetched_and_restarted_into);
+  RUN_TEST(each_sensor_and_battery_is_known_and_settings_are_checked);
   runUpdateTests();
   return UNITY_END();
 }

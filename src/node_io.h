@@ -3,17 +3,19 @@
 #pragma once
 #include <stdint.h>
 #include "config.h"
+#include "node_wake.h"
 
-// The node's inputs: its sensor, and its tamper switch if it has one.
+// The node's inputs: its sensor, and its tamper switch if it has one, as its hardware settings say (node_hw.h).
 struct Input {
   int pin;
   bool activeHigh;
   uint8_t number;  // as the hub lists it
 };
-extern const Input INPUTS[];
-extern const int INPUT_COUNT;
+extern Input INPUTS[NW_MAX_INPUTS];
+extern int INPUT_COUNT;
 
-void ioBegin();  // first in setup(): the input pins, the forget button and the LED, off
+// In setup(), after loadHardware(): the inputs from the hardware settings, their pins, the forget button and the LED, off.
+void ioBegin();
 bool inputOn(const Input& in);
 // At the start of each wake: what woke the chip, then any input coming on from here, by an interrupt on its edge.
 void watchInputs(bool firstStart);

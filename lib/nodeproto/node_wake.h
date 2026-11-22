@@ -19,7 +19,9 @@ struct NwConfig {
   int emptyMv = 3300, fullMv = 4200, stopMv = 3200, resumeMv = 3400;
   uint32_t batteryCheckS = 3600;
   uint32_t walkTestS = 600;
-  int underTestTries = 3;  // wakes a new firmware gets to reach the hub before it is undone
+  int underTestTries = 3;     // wakes a new firmware gets to reach the hub before it is undone
+  uint8_t hardwareTries = 3;  // fetches of the hub's hardware settings that fail before the node stops asking, until
+                              // the hub stops flagging them or the node restarts
 };
 
 // Kept through deep sleep. Plain data with no constructor, so nothing overwrites it at a wake: it starts at zero, and
@@ -48,9 +50,11 @@ struct NwKept {
   uint32_t refused;      // the update it had undone, from flash
   uint32_t failedImage;  // an update whose fetching failed, and how often
   uint8_t failures;
-  bool infoDue;       // something the info tells has changed
-  uint8_t testTries;  // wakes this firmware, just updated to, has failed to reach the hub
-  uint32_t fresh;     // the hub's number for the next report, which shows it is not a recording
+  bool infoDue;           // something the info tells has changed
+  uint8_t testTries;      // wakes this firmware, just updated to, has failed to reach the hub
+  uint32_t fresh;         // the hub's number for the next report, which shows it is not a recording
+  bool hardwareWaiting;   // the hub has other hardware settings for the node
+  uint8_t hardwareTries;  // fetches of them since power-up that did not end in new settings
 };
 
 // What a wake needs from the board.
@@ -73,11 +77,15 @@ class NwBoard {
   virtual void undoFirmware() = 0;              // it cannot: go back to the one before; does not return on the board
   // Fetches the update the hub has ready and restarts into it. Returns when it did not, having noted why in kept.
   virtual void updateFirmware(NwKept& kept) = 0;
+  // Asks the hub for the hardware settings it has for the node, and keeps them if they are newer and can work on this
+  // chip: true when it did, and the node must restart to use them.
+  virtual bool fetchHardware() { return false; }
 };
 
 struct NwSleep {
   uint64_t ms = 0;  // 0: until reset
   bool wakeOnInputs = true;
+  bool restart = false;  // new hardware settings were kept: restart, not sleep, to use them
 };
 
 // Before the radio starts: a node stopped for a flat battery that still is flat sleeps on, true, without the radio, whose

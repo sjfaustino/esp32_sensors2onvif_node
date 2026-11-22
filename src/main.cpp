@@ -11,6 +11,8 @@
 #include <esp_sleep.h>
 #include <sdkconfig.h>
 #include "config.h"
+#include "node_hardware.h"
+#include "node_hw.h"
 #include "node_io.h"
 #include "node_pairing.h"
 #include "node_radio.h"
@@ -34,10 +36,11 @@ static NwConfig makeConfig() {
   c.savingBelow = SAVING_BELOW_PERCENT;
   c.savingUntil = SAVING_UNTIL_PERCENT;
   c.savingSlower = SAVING_SLOWER;
-  c.emptyMv = BATTERY_EMPTY_MV;
-  c.fullMv = BATTERY_FULL_MV;
-  c.stopMv = BATTERY_STOP_MV;
-  c.resumeMv = BATTERY_RESUME_MV;
+  NpCell cell = npCell(hardware().cell);
+  c.emptyMv = cell.emptyMv;
+  c.fullMv = cell.fullMv;
+  c.stopMv = cell.stopMv;
+  c.resumeMv = cell.resumeMv;
   c.batteryCheckS = BATTERY_CHECK_S;
   c.walkTestS = WALK_TEST_S;
   return c;
@@ -107,7 +110,9 @@ class Board : public NwBoard {
   void sendInfo(const S2oInfo& base) override {
     S2oInfo info = base;
     info.chip = CONFIG_IDF_FIRMWARE_CHIP_ID;
-    s2oSetText(info.sensor, SENSOR_NAME);
+    s2oSetText(info.sensor, npSensorProfile(hardware().sensor).name);
+    info.hasHardware = true;  // so the hub shows what it runs, and offers other settings
+    info.hardware = hardware();
     s2oSetText(info.version, VERSION);
     uint8_t body[S2O_INFO_MAX], message[S2O_SEALED_EXTRA + S2O_INFO_MAX];
     int len = s2oSeal(nodeKey(), ownMac(), ++kept.counter, body, s2oInfoBody(info, body), false, message);
@@ -139,20 +144,46 @@ class Board : public NwBoard {
   void keepFirmware() override { ::keepFirmware(); }
   void undoFirmware() override { ::undoFirmware(); }
   void updateFirmware(NwKept& k) override { ::updateFirmware(k); }
+
+  // On the channel the hub just confirmed on: asks, and takes the answer if it is newer and can work on this chip.
+  bool fetchHardware() override {
+    uint8_t ask[S2O_HARDWARE_ASK_LEN];
+    s2oHardwareAsk(nodeKey(), ownMac(), ask);
+    addPeer(pairing().hubMac);
+    for (int i = 0; i < SEND_TRIES; i++) {
+      clearHeard();
+      esp_now_send(pairing().hubMac, ask, sizeof(ask));
+      uint32_t start = ::millis(), left;
+      Heard h;
+      while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h)) {
+        S2oHardware offered;
+        if (memcmp(h.from, pairing().hubMac, 6) != 0 || h.len != S2O_HARDWARE_LEN || !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) ||
+            !s2oReadHardware(h.data, S2O_HARDWARE_BODY, offered))
+          continue;
+        const char* why = nullptr;
+        if (!npTakeHardware(hardware(), offered, CONFIG_IDF_FIRMWARE_CHIP_ID, boardPins(), &why)) {
+          Serial.printf("Hardware settings from the hub not taken: %s.\n", why);
+          return false;
+        }
+        if (!keepHardware(offered)) return false;
+        Serial.printf("New hardware settings from the hub: %s on GPIO %u.\n", npSensorProfile(offered.sensor).name, (unsigned)offered.sensorPin);
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 // ---- each wake ----
 
 static int batteryMv() {
-#if BATTERY_PIN >= 0
-  return (int)(analogReadMilliVolts(BATTERY_PIN) * BATTERY_DIVIDER);
-#else
-  return -1;  // unknown
-#endif
+  uint8_t pin = hardware().batteryPin;
+  return pin == S2O_PIN_NONE ? -1 : (int)(analogReadMilliVolts(pin) * NP_BATTERY_DIVIDER);  // -1: unknown
 }
 
 void setup() {
   Serial.begin(115200);
+  loadHardware();
   ioBegin();
   const NwConfig config = makeConfig();
   // A first start: power-up, a reset, or a wake left by other firmware, whose kept state means nothing here.
@@ -181,13 +212,12 @@ void setup() {
     forgetHub();
     Serial.println("Forgot the hub; pairing again.");
   }
-#if SENSOR_WARMUP_S
   // Some sensors' outputs mean nothing for a while after power-up; on later wakes the sensor has stayed powered.
-  if (firstStart && kept.restart == S2O_RESTART_POWER) {
-    Serial.printf("Waiting %d s for the sensor to settle.\n", SENSOR_WARMUP_S);
-    while (millis() < SENSOR_WARMUP_S * 1000UL) delay(100);
+  uint16_t warmup = npSensorProfile(hardware().sensor).warmupS;
+  if (warmup && firstStart && kept.restart == S2O_RESTART_POWER) {
+    Serial.printf("Waiting %u s for the sensor to settle.\n", (unsigned)warmup);
+    while (millis() < warmup * 1000UL) delay(100);
   }
-#endif
   if (!startRadio()) {
     // Whatever came on stays waiting, through sleep, and is sent on the wake that gets the radio going: kept for that
     // wake, not woken for at once, which would only meet the same radio again and again.
@@ -213,6 +243,11 @@ void setup() {
 
   Board board;
   sleep = nwWake(kept, config, board, firstStart, mv);
+  if (sleep.restart) {  // new hardware settings, which the inputs and sleep are set up from at the start
+    Serial.println("Restarting into the new hardware settings.");
+    Serial.flush();
+    esp_restart();
+  }
   if (kept.saving || kept.stopped) Serial.println(kept.stopped ? "The battery is nearly flat." : "Saving the battery.");
   Serial.printf("Sleeping %u ms after %u ms awake.\n", (unsigned)sleep.ms, (unsigned)millis());
   sleepMs(sleep.ms, sleep.wakeOnInputs);

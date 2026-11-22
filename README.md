@@ -27,10 +27,7 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
 
    - The HC-SR501 wants 4.5 V or more on VCC: take it from the battery or 5 V, not from 3.3 V.
    - The RCWL-0516 is often fed from 3.3 V; test it. Mount it at least 10 cm from the board's antenna, facing away.
-3. **Set and flash.**
-   - In `include/config.h`, set `#define SENSOR SENSOR_HC_SR501`, or your sensor's profile.
-   - Change `SENSOR_PIN` only if you wired another pin.
-   - Plug the board in by USB:
+3. **Flash it.** Plug the board in by USB:
 
    ```
    pio run -e esp32c3 -t upload     # or esp32c6, or esp32dev
@@ -47,6 +44,9 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
 
    If it does not pair, hold BOOT while resetting it, so it forgets the hub and pairs again.
 5. **Check it on the hub.**
+   - On the **Sensors** page, under the node's **Hardware**, choose the sensor and the pins you wired, and save. The node
+     takes them after its next report and restarts into them; until then it runs an RCWL-0516 on GPIO 2 (GPIO 3 on a
+     C3). The same firmware serves every node of a chip, whatever is wired to it.
    - On the **Sensors** page, choose perimeter (alerts in every armed mode) or interior (only in Away).
    - On **Floor plan**, choose the sensor and tap where it is.
    - On the **Overview**, press **Test everything** with this sensor. It checks the hub, the NVR, Notifications and Home
@@ -77,17 +77,20 @@ The parts, every board's pins, the wiring and power in full are in [docs/hardwar
   sleeping chip.
 - Optionally a tamper switch, reported to the hub as a second input: see below.
 
-Everything to set is in `include/config.h`: the kind of sensor, the pins, the input number, how often it reports and
-retries, when it saves or stops for its battery, the tamper switch, the LED and the walk test. The firmware version is the git commit it was built from, as the hub's is.
-Each kind is a profile in `include/sensors.h`, which sets its pin's active level and how long it needs to settle after
-power-up, and says how to power and mount it:
+Each node's hardware, the kind of sensor and the pins of the sensor, a tamper switch and the battery, with the kind of
+battery, is set on the hub's Sensors page, under the node's **Hardware**, and kept in the node's flash: one firmware
+serves every node of a chip. The hub offers only the pins the node's chip can use, and the node checks them again.
+`include/config.h` holds what a node runs until the hub sets it, and what is the same for every node built: how often it
+reports and retries, when it saves or stops for its battery, the LED and the walk test. The firmware version is the git
+commit it was built from, as the hub's is. What each kind of sensor needs, its pin's active level and how long it needs
+to settle after power-up, is in `lib/nodeproto/node_hardware.cpp`:
 
-| Profile | Sensor | Notes |
+| Sensor | Its kind | Notes |
 |---|---|---|
-| `SENSOR_RCWL0516` | RCWL-0516 microwave radar | About 3 mA all the time: pair it with a solar panel. It can be set off by the node's own radio, so mount it 10 cm or more from the antenna and test that. Sees through thin walls. |
-| `SENSOR_HC_SR501` | HC-SR501 passive infrared | Very low current, good on a battery. Settles for a minute after power-up. Set its jumper to repeat. |
-| `SENSOR_LD2410` | LD2410 24 GHz radar | About 80 mA: mains power only. |
-| `SENSOR_GENERIC_HIGH`, `SENSOR_GENERIC_LOW` | Any sensor whose output goes high, or low, while it detects | |
+| RCWL-0516 | Microwave radar microwave radar | About 3 mA all the time: pair it with a solar panel. It can be set off by the node's own radio, so mount it 10 cm or more from the antenna and test that. Sees through thin walls. |
+| HC-SR501 | Passive infrared | Very low current, good on a battery. Settles for a minute after power-up. Set its jumper to repeat. |
+| LD2410 | 24 GHz radar | About 80 mA: mains power only. |
+| Other | Any sensor whose output goes high, or low, while it detects | Choose which on the hub. |
 
 A sensor that needs more than an output pin, such as a laser distance sensor set up over I2C, needs its own code first.
 
@@ -130,10 +133,9 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
 
 ## Installing it
 
-- **Tamper switch.** Set `TAMPER_PIN`. Wire a switch that is closed while the case is shut and the node is on the wall,
+- **Tamper switch.** Choose its pin under the node's **Hardware** on the hub. Wire a switch that is closed while the case is shut and the node is on the wall,
   from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the node off the wall or
-  cutting the wire is an alert on the next input, 2 unless set. Pair the node after adding it, so the hub makes that
-  input; name it "tamper" on the hub's Sensors page and leave it a perimeter sensor, so it alerts in every armed mode.
+  cutting the wire is an alert on the node's input 2, which the hub makes when the pin is saved; name it "tamper" on the hub's Sensors page and leave it a perimeter sensor, so it alerts in every armed mode.
 - **Walk test.** For 10 minutes after power-up or the reset button, the LED blinks after each alert the hub confirms: 3
   times for a strong signal, 2 for a fair one, 1 for a weak one, in green, yellow or red on an RGB LED. It stays on for a
   second when the hub did not confirm. Walk past the sensor from where an intruder would come, and move the node until
@@ -198,9 +200,9 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
   file also stop it trying that file.
 - **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 6 hours, and the hub
   shows it is saving its battery and waits longer before calling it silent. Alerts go as always. It stops at 30%.
-  This needs `BATTERY_PIN`.
-- **The battery is nearly flat,** below 3.2 V: the radio's surge could restart the chip again and again, so it sends a
-  last report and then only checks the battery each hour, watching nothing, until it is back at 3.4 V. A solar panel
+  This needs the battery's pin and kind, set under the node's **Hardware** on the hub.
+- **The battery is nearly flat,** below 3.2 V for a lithium-ion cell (2.8 V for LiFePO4): the radio's surge could restart the chip again and again, so it sends a
+  last report and then only checks the battery each hour, watching nothing, until it is back at 3.4 V (3.0 V). A solar panel
   brings it back by itself; the hub reports it silent meanwhile.
 - **Anything hangs,** such as the radio starting: after 30 seconds awake it goes back to sleep and tries again, rather
   than empty its battery awake.

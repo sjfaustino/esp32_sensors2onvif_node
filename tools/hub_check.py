@@ -101,9 +101,9 @@ def main():
             read = node.ask(f'confirm 1 1 1 {confirmation.split()[-1]}').split()
             check('the node accepts the hub\'s sealed confirmation', confirmation.startswith(MAC) and read[0] == 'ok', confirmation)
             check('and would not take it for another report', node.ask(f'confirm 1 1 2 {confirmation.split()[-1]}') == 'bad')
-            check('with it comes the hub\'s time, for the node\'s clock', len(read) == 8 and abs(int(read[1]) - time.time()) < 5, read)
+            check('with it comes the hub\'s time, for the node\'s clock', len(read) == 9 and abs(int(read[1]) - time.time()) < 5, read)
             check('a first report, without the hub\'s number, is asked to prove the node is there', read[6:7] == ['1'] and read[7:8] != ['0'], read)
-            fresh = [int(read[7]) if len(read) == 8 else 0]
+            fresh = [int(read[7]) if len(read) == 9 else 0]
             row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
             check('the hub shows the report was sealed', row.get('sealed') is True, row)
 
@@ -116,7 +116,7 @@ def main():
                     time.sleep(0.05)
                     confirmed = hub.ask('last-sent', 'done last-sent')[len('done last-sent:'):].strip()
                 got = node.ask(f'confirm 1 1 {counter} {confirmed.split()[-1] if confirmed else "00"}').split()
-                if len(got) == 8:
+                if len(got) == 9:
                     fresh[0] = int(got[7])  # as the node keeps it, for its next report
                 return got
 
@@ -136,6 +136,24 @@ def main():
             check('with why it restarted, how often, its chip and how long the last alert took',
                   (row.get('restart'), row.get('restarts'), row.get('chip'), row.get('responseMs')) == ('brownout', 2, 'ESP32-C6', 150), row)
 
+            # Hardware set on the hub's Sensors page: the next confirmation says so, the node asks, and takes the answer.
+            def tree_node():
+                return next((n for n in json.loads(api('GET', '/api/tree')[1])['nodes'] if n['mac'] == FOLDER), {})
+
+            check('the hub shows the hardware the node says it runs', tree_node().get('hwRuns') == '0,3,2,255,255,0', tree_node())
+            code, reply = api('POST', f'/api/node-hardware?path={FOLDER}', 'sensor=4&sensorPin=3&tamperPin=4&batteryPin=1&cell=1')
+            check('hardware for the node can be set on the hub', code == 200, reply)
+            read = alert(3)
+            check('the next confirmation says the hub has other hardware settings', read[:1] == ['ok'] and read[8:9] == ['1'], read)
+            answer = radio(node.ask('hwask').split()[1])
+            taken = node.ask('hw ' + (answer.split()[-1] if answer else '00'))
+            check('the node asks, and takes the settings the hub answers with', taken == 'hw 1,4,3,4,1,1', (answer, taken))
+            check('but not the same answer played back again', node.ask('hw ' + answer.split()[-1]).startswith('refused'))
+            radio(node.ask('info 21600 1 HC-SR501 sim').split()[1])
+            check('its next info says it runs them, and the page shows so', tree_node().get('hwRuns') == '1,4,3,4,1,1', tree_node())
+            read = alert(4)
+            check('and the confirmations stop asking', read[:1] == ['ok'] and read[8:9] == ['0'], read)
+
             # An update: this project's own C6 firmware, put on the hub, fetched by the node part by part.
             if not os.path.exists(C6_FIRMWARE):
                 print('SKIP the update: build the esp32c6 environment first')
@@ -154,7 +172,7 @@ def main():
                 version = json.loads(reply).get('version', '') if code == 200 else ''
                 check('the hub takes this project\'s firmware for the C6 and finds its version', code == 200 and json.loads(reply).get('chip') == 'ESP32-C6' and version, reply)
                 radio(node.ask('info 7200 0 RCWL-0516 sim').split()[1])  # no longer saving its battery
-                read = alert(3)
+                read = alert(5)
                 check('a node on another version is told an update is ready', read[:1] == ['ok'] and read[5] == '1', read)
 
                 def ask(number, offset):

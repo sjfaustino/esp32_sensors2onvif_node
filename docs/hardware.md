@@ -1,7 +1,7 @@
 # Building a node
 
-What to buy, how to wire it, and how to house and mount it. What to set in the firmware is in `include/config.h`, and
-each sensor's profile, with its power and mounting notes, in `include/sensors.h`.
+What to buy, how to wire it, and how to house and mount it. Which sensor a node has and which pins it is wired to are
+set on the hub's Sensors page, under the node's **Hardware**; `include/config.h` holds what a node runs until then.
 
 ## Parts
 
@@ -19,14 +19,15 @@ each sensor's profile, with its power and mounting notes, in `include/sensors.h`
 
 ## Pins
 
-Each pin can be changed in `include/config.h`. The sensor and the tamper switch must each be on a pin that can wake the
-chip from deep sleep.
+Each pin is chosen under the node's **Hardware** on the hub, which offers only those the node's chip can use; the node
+also refuses those its board uses itself, such as the screen's. The sensor and the tamper switch must each be on a pin
+that can wake the chip from deep sleep. Until the hub sets them, a node runs the defaults below.
 
 | | ESP32-C6 DevKitC-1 | ESP32-C3 SuperMini | ESP32-C3 with screen | Classic ESP32 |
 |---|---|---|---|---|
-| Sensor output (`SENSOR_PIN`) | GPIO 2 | GPIO 3 | GPIO 3 | GPIO 2 |
+| Sensor output, by default | GPIO 2 | GPIO 3 | GPIO 3 | GPIO 2 |
 | Pins that can wake it | GPIO 0 to 7 | GPIO 0 to 5, not 2 | GPIO 0 to 4, not 2 | RTC pins, such as 4, 13, 25 to 27, 32 to 39 |
-| Battery divider (`BATTERY_PIN`) | An ADC pin, GPIO 0 to 6 | An ADC pin, GPIO 0 to 4 | GPIO 0, 1 or 4 | An ADC1 pin, GPIO 32 to 39: ADC2 does not work while the radio is on |
+| Battery divider | An ADC pin, GPIO 0 to 6 | An ADC pin, GPIO 0 to 4 | GPIO 0, 1 or 4 | An ADC1 pin, GPIO 32 to 39: ADC2 does not work while the radio is on |
 | LED for the walk test | GPIO 8, RGB | GPIO 8, lit when low | GPIO 8, lit when low | None: GPIO 2 is the sensor's |
 | Screen | | | GPIO 5 (data) and 6 (clock) | |
 | Forget the hub and pair again | Hold BOOT while it starts | Hold BOOT while it starts | Hold BOOT while it starts | Hold BOOT while it starts |
@@ -35,17 +36,17 @@ On a C3, GPIO 2 is read as the chip starts, so nothing may pull it while it does
 
 ## Wiring
 
-**The sensor.** Its output to `SENSOR_PIN`, its ground to GND, and its supply as "Power" below says. Every profile's
+**The sensor.** Its output to the sensor's pin, its ground to GND, and its supply as "Power" below says. Every profile's
 output is 3.3 V, which the pin takes directly.
 
-**The tamper switch.** A switch that is closed while the case is shut and the node is on the wall, from `TAMPER_PIN` to
+**The tamper switch.** A switch that is closed while the case is shut and the node is on the wall, from its pin to
 GND, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the node off the wall or cutting the wire
 lets the pin go high, which is an alert on its own input. The resistor costs some 3 uA while the switch is closed; the
 chip's own pull-up would cost about 70. Mount the switch so the wall or the lid holds it pressed. On a classic ESP32, use
 it only with a sensor whose output goes high, as both must wake the chip the same way.
 
-**The battery divider.** From the cell's positive terminal, 1 MOhm to `BATTERY_PIN`, and 1 MOhm from the pin to GND,
-with 100 nF across that lower one. It halves the cell's voltage for the ADC (`BATTERY_DIVIDER 2.0`). Large resistors
+**The battery divider.** From the cell's positive terminal, 1 MOhm to the battery's pin, and 1 MOhm from the pin to GND,
+with 100 nF across that lower one. It halves the cell's voltage for the ADC, as the node expects. Large resistors
 matter: the divider draws current all the time, about 2 uA with these against 21 uA with two of 100 kOhm, while the
 sleeping chip uses some 10.
 
@@ -72,7 +73,9 @@ A lithium cell must not be charged below 0 °C: outdoors, use a charger module t
 - **Mind what each sensor sees.** An infrared sensor sees warm bodies moving across its view, not through glass: give it
   a clear view of the way an intruder would come, from about 2 m up, in a corner. It can be set off by sun on a
   surface, heaters or pets. A radar sees through plastic, wood and thin walls, so aim it where movement on the far side,
-  such as a street or a neighbour's room, does not matter.
+  such as a street or a neighbour's room, does not matter. On an RCWL-0516, a resistor across its R-GN pads shortens
+  its range, and a capacitor on C-TM keeps its output on longer. Set an HC-SR501's jumper to repeat ("H"), so its
+  output stays on while movement goes on.
 - **Outdoors**, use a sealed (IP65) box with the sensor's window facing down or sheltered, and a small drain hole at the
   bottom against condensation.
 - **Check the signal where it goes.** Range depends on height, the case and the walls in between. Walk-test it once
