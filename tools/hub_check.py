@@ -128,8 +128,10 @@ def main():
             check('and so does a walk test', read[:1] == ['ok'] and 590 <= int(read[4]) - int(read[1]) <= 600, read)
             check('a report with the hub\'s number is taken as the node being there', read[6:7] == ['0'], read)
 
-            # The node's info: the hub shows it, and works out the silent time from it.
-            radio(node.ask('info 21600 1 RCWL-0516 sim').split()[1])
+            # The node's info: the hub shows it, and works out the silent time from it. It carries the hub's number, as the
+            # board's does, so a recording of it does not count later.
+            recorded = node.ask(f'info 21600 1 RCWL-0516 sim {fresh[0]}').split()[1]
+            radio(recorded)
             row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
             check('the hub takes the node\'s sealed info', (row.get('sensor'), row.get('version'), row.get('every'), row.get('saving')) == ('RCWL-0516', 'sim', 21600, True), row)
             check('and its silent time follows it', row.get('silentAfter') == 21600 + 5400, row)
@@ -149,10 +151,13 @@ def main():
             taken = node.ask('hw ' + (answer.split()[-1] if answer else '00'))
             check('the node asks, and takes the settings the hub answers with', taken == 'hw 1,4,3,4,1,1', (answer, taken))
             check('but not the same answer played back again', node.ask('hw ' + answer.split()[-1]).startswith('refused'))
-            radio(node.ask('info 21600 1 HC-SR501 sim').split()[1])
+            radio(node.ask(f'info 21600 1 HC-SR501 sim {fresh[0]}').split()[1])
             check('its next info says it runs them, and the page shows so', tree_node().get('hwRuns') == '1,4,3,4,1,1', tree_node())
             read = alert(4)
             check('and the confirmations stop asking', read[:1] == ['ok'] and read[8:9] == ['0'], read)
+            radio(recorded)  # the info from before, played back with its old number
+            check("the node's info played back later is ignored", tree_node().get('hwRuns') == '1,4,3,4,1,1'
+                  and next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {}).get('sensor') == 'HC-SR501', tree_node())
 
             # An update: this project's own C6 firmware, put on the hub, fetched by the node part by part.
             if not os.path.exists(C6_FIRMWARE):
@@ -171,7 +176,7 @@ def main():
                 code, reply = api('PUT', '/api/node-firmware', image)
                 version = json.loads(reply).get('version', '') if code == 200 else ''
                 check('the hub takes this project\'s firmware for the C6 and finds its version', code == 200 and json.loads(reply).get('chip') == 'ESP32-C6' and version, reply)
-                radio(node.ask('info 7200 0 RCWL-0516 sim').split()[1])  # no longer saving its battery
+                radio(node.ask(f'info 7200 0 RCWL-0516 sim {fresh[0]}').split()[1])  # no longer saving its battery
                 read = alert(5)
                 check('a node on another version is told an update is ready', read[:1] == ['ok'] and read[5] == '1', read)
 

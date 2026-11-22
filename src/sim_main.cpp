@@ -6,7 +6,7 @@
 //   answer HEX                                -> waiting CHANNEL | paired CHANNEL | bad
 //   report INPUT ACTIVE COUNTER AGE FRESH     -> report HEX   (once paired; sealed, as the board sends it)
 //   confirm INPUT ACTIVE COUNTER HEX          -> ok TIME EVERY REPEAT WALKUNTIL UPDATE PROVE FRESH HARDWARE | bad
-//   info EVERY SAVING SENSOR VERSION          -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts,
+//   info EVERY SAVING SENSOR VERSION [FRESH]  -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts,
 //                                                with the hardware it runs)
 //   hwask                                     -> hwask HEX    (for the hardware settings the hub has)
 //   hw HEX                                    -> hw NUMBER,SENSOR,SENSORPIN,TAMPERPIN,BATTERYPIN,CELL | refused WHY | bad
@@ -45,7 +45,7 @@ int main() {
   s2oX25519Public(pub, priv);
   const S2oKey nodeKey = {key, sizeof(key)};
   bool paired = false;
-  uint32_t number = 1000;  // for the sealed info
+  uint32_t number = 1000;  // seals each message, as the board numbers them
   S2oHardware hw;          // what the node runs: an RCWL-0516 on GPIO 2, until the hub sets other settings
   hw.sensor = S2O_SENSOR_RCWL0516;
   hw.sensorPin = 2;
@@ -55,6 +55,8 @@ int main() {
     unsigned x = 0, y = 0, z = 0, w = 0, v = 0;
     sscanf(line, "%15s", word);
     std::string cmd = word;
+    // info takes four fields, and the hub's number as a fifth when given
+    const int infoFields = cmd == "info" ? sscanf(line, "%*s %u %u %599s %63s %u", &x, &y, a, b, &v) : 0;
     if (cmd == "mac" && sscanf(line, "%*s %599s", a) == 1) {
       size_t n;
       printf(parseHex(a, mac, 6, n) && n == 6 ? "ok\n" : "bad\n");
@@ -89,10 +91,12 @@ int main() {
       r.age = w;
       r.fresh = v;
       uint8_t body[S2O_REPORT_MAX], m[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
-      int len = s2oSeal(nodeKey, mac, r.counter, body, s2oReportBody(r, body), false, m);
+      int len = s2oSeal(nodeKey, mac, number++, body, s2oReportBody(r, body), false, m);  // as the board: never the report's number
       printf("report %s\n", hex(m, len).c_str());
-    } else if (cmd == "info" && sscanf(line, "%*s %u %u %599s %63s", &x, &y, a, b) == 4 && paired) {
+    } else if (cmd == "info" && infoFields >= 4 && paired) {
       S2oInfo info;
+      info.hasFresh = infoFields == 5;  // the hub's number, as the board sends it
+      info.fresh = v;
       info.everyS = x;
       info.saving = y != 0;
       info.restart = S2O_RESTART_BROWNOUT;

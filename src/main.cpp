@@ -52,7 +52,7 @@ static const uint32_t KEPT_MARK = fnv(S2O_NODE_IMAGE_MARK NODE_VERSION) ^ (uint3
 RTC_DATA_ATTR static uint32_t keptMark;
 RTC_DATA_ATTR static NwKept kept;
 
-// Each report number seals one message for good: used twice, the two could be compared. Through deep sleep the number
+// Each number seals one message for good: used twice, the two could be compared and others forged. Through deep sleep the number
 // goes on; through a power cut or a restart it would be lost, so numbers are reserved in flash a block at a time, ahead
 // of their use, and a start goes on after the last block reserved. A flash write every 65536 numbers, a few thousand
 // wakes; the first start after this firmware begins at random, as before.
@@ -83,11 +83,13 @@ class Board : public NwBoard {
   int64_t now() override { return (int64_t)time(nullptr); }
   uint32_t millis() override { return ::millis(); }
 
-  // Sends the report, sealed with its own number, so a resend is the same message again, until the hub confirms it:
-  // first on the channel it last used, then on the hub's channel found anew.
+  // Sends the report until the hub confirms it: first on the channel it last used, then on the hub's channel found
+  // anew. Sealed once, with a number of its own, so a resend in this wake is the same message again. Not with the
+  // report's number: an alert the hub has not confirmed keeps that through later wakes, so the hub can tell it is the
+  // same alert, while its age and the hub's number in it change, and one number would then seal two messages.
   bool send(const S2oReport& r, S2oForNode& out) override {
     uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
-    int len = s2oSeal(nodeKey(), ownMac(), r.counter, body, s2oReportBody(r, body), false, message);
+    int len = s2oSeal(nodeKey(), ownMac(), ++kept.counter, body, s2oReportBody(r, body), false, message);
     addPeer(pairing().hubMac);
     for (int round = 0; round < 2; round++) {
       setChannel(pairing().channel);
@@ -113,6 +115,8 @@ class Board : public NwBoard {
     s2oSetText(info.sensor, npSensorProfile(hardware().sensor).name);
     info.hasHardware = true;  // so the hub shows what it runs, and offers other settings
     info.hardware = hardware();
+    info.hasFresh = true;  // the hub's number from the confirmation just now: a recording of this info will not count later
+    info.fresh = kept.fresh;
     s2oSetText(info.version, VERSION);
     uint8_t body[S2O_INFO_MAX], message[S2O_SEALED_EXTRA + S2O_INFO_MAX];
     int len = s2oSeal(nodeKey(), ownMac(), ++kept.counter, body, s2oInfoBody(info, body), false, message);
