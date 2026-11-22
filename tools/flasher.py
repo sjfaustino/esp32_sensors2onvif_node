@@ -1,0 +1,169 @@
+"""Flashes a node from the browser, and prints its label with its fingerprint.
+
+  python tools/flasher.py              # the newest release's firmware, downloaded with gh
+  python tools/flasher.py v0.1.0       # that release's
+  python tools/flasher.py --local      # this checkout's own builds: pio run -e esp32c6 (and the other boards) first
+
+It serves a page on http://localhost:8765 and opens it. In Chrome or Edge, plug the board in by USB, choose its kind,
+and press Flash: ESP Web Tools writes the whole firmware, the -full.bin, at address 0. Then press Read its fingerprint:
+the page restarts the node and reads the fingerprint it prints, and makes its label, to print and stick on the node, so
+pairing is checked against the label without a serial monitor. Browsers allow the USB port only to a page on https or,
+as here, on localhost. Ctrl+C stops it.
+"""
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import webbrowser
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = 8765
+BOARDS = [  # PlatformIO environment, ESP Web Tools' chip family, what the page calls it
+    ('esp32c6', 'ESP32-C6', 'ESP32-C6 DevKitC-1'),
+    ('esp32c3', 'ESP32-C3', 'ESP32-C3 SuperMini'),
+    ('esp32c3_oled', 'ESP32-C3', 'ESP32-C3 with the 0.42" screen'),
+    ('esp32dev', 'ESP32', 'Classic ESP32 DevKit'),
+]
+PAGE = r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flash a sensor node</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 24px 16px; color: #1b1f24; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .note { color: #5a636d; font-size: 14px; }
+  .card { border: 1px solid #d8dde3; border-radius: 8px; padding: 16px 18px; margin: 16px 0; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; }
+  label { display: block; margin: 6px 0; }
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid #b9c0c8; background: #fff; cursor: pointer; }
+  button.primary { background: #3b6fd4; border-color: #3b6fd4; color: #fff; }
+  #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 160px; overflow: auto; background: #f5f5f5; padding: 8px; border-radius: 6px; }
+  #label { width: 62mm; border: 1px dashed #8a929b; padding: 4mm; margin: 12px 0; }
+  #label .what { font-size: 11px; }
+  #label .fp { font: bold 17px ui-monospace, monospace; letter-spacing: 0.5px; margin: 2px 0; }
+  @media print { body * { visibility: hidden; } #label, #label * { visibility: visible; } #label { position: absolute; left: 0; top: 0; border: 0; } }
+</style></head><body>
+<h1>Flash a sensor node</h1>
+<p class="note">Firmware __VERSION__. In Chrome or Edge, with the board plugged in by USB.</p>
+<section class="card"><h2>1. Flash it</h2>
+<p class="note">Its whole firmware, written at address 0: a blank board, or one to start again from scratch, which forgets its hub and its settings.</p>
+__CHOICES__
+<esp-web-install-button id="install" manifest="__FIRST__.json"><button slot="activate" class="primary">Flash</button></esp-web-install-button>
+</section>
+<section class="card"><h2>2. Read its fingerprint and print its label</h2>
+<p class="note">The page restarts the node and reads the fingerprint it prints as it starts, to check when the hub's Nodes and pairing page lists it.</p>
+<button id="read" class="primary">Read its fingerprint</button>
+<div id="log" hidden></div>
+<div id="label" hidden><div class="what">Sensor node <span id="lbBoard"></span>, __VERSION__</div><div class="fp" id="lbFp"></div><div class="what">Approve on the hub only if it shows this fingerprint.</div></div>
+<button id="print" hidden>Print the label</button>
+</section>
+<script>
+  const boards = __BOARDS__;
+  for (const r of document.querySelectorAll("input[name=board]"))
+    r.onchange = () => document.getElementById("install").setAttribute("manifest", r.value + ".json");
+  document.getElementById("print").onclick = () => print();
+  document.getElementById("read").onclick = async () => {
+    const log = document.getElementById("log");
+    log.hidden = false;
+    log.textContent = "";
+    if (!("serial" in navigator)) {
+      log.textContent = "This browser cannot reach the USB port: use Chrome or Edge.";
+      return;
+    }
+    let port;
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      // A short pulse on RTS restarts the chip, as its reset button would.
+      await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+      await new Promise((r) => setTimeout(r, 120));
+      await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+      const reader = port.readable.getReader(), text = new TextDecoder();
+      let seen = "", found = null;
+      const until = Date.now() + 15000;
+      while (!found && Date.now() < until) {
+        const { value, done } = await Promise.race([reader.read(), new Promise((r) => setTimeout(() => r({ value: null }), 1000))]);
+        if (done) break;
+        if (value) {
+          seen += text.decode(value);
+          log.textContent = seen.slice(-2000);
+          found = /fingerprint ([0-9A-F]{4}(?:-[0-9A-F]{4}){2,4})/.exec(seen);
+        }
+      }
+      reader.releaseLock();
+      await port.close();
+      if (!found) {
+        log.textContent += "\nNo fingerprint within 15 s: is it flashed, and is this its port?";
+        return;
+      }
+      const chosen = document.querySelector("input[name=board]:checked");
+      document.getElementById("lbBoard").textContent = boards[chosen ? chosen.value : "__FIRST__"];
+      document.getElementById("lbFp").textContent = found[1];
+      document.getElementById("label").hidden = false;
+      document.getElementById("print").hidden = false;
+    } catch (e) {
+      log.textContent += "\n" + e.message;
+      try { await port.close(); } catch (e2) {}
+    }
+  };
+</script></body></html>
+'''
+
+
+def firmware(args):
+    """The folder with each board's -full.bin as BOARD-full.bin, and the version they are."""
+    if args == ['--local']:
+        out = os.path.join(ROOT, '.pio', 'flasher', 'local')
+        os.makedirs(out, exist_ok=True)
+        for env, _, _ in BOARDS:
+            built = os.path.join(ROOT, '.pio', 'build', env, 'firmware.factory.bin')
+            if os.path.exists(built):
+                shutil.copyfile(built, os.path.join(out, env + '-full.bin'))
+        version = subprocess.run(['git', 'describe', '--tags', '--always', '--dirty=-modified'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        return out, version
+    tag = args[0] if args else subprocess.run(['gh', 'release', 'view', '--json', 'tagName', '--jq', '.tagName'], cwd=ROOT,
+                                              capture_output=True, text=True).stdout.strip()
+    if not tag:
+        sys.exit('No release found: is gh logged in? Or use --local with your own builds.')
+    out = os.path.join(ROOT, '.pio', 'flasher', tag)
+    os.makedirs(out, exist_ok=True)
+    subprocess.run(['gh', 'release', 'download', tag, '--pattern', '*-full.bin', '--dir', out, '--clobber'], cwd=ROOT, check=True)
+    for env, _, _ in BOARDS:  # sensor-node-v0.1.0-esp32c6-full.bin, as BOARD-full.bin
+        name = f'sensor-node-{tag}-{env}-full.bin'
+        if os.path.exists(os.path.join(out, name)):
+            os.replace(os.path.join(out, name), os.path.join(out, env + '-full.bin'))
+    return out, tag
+
+
+def main():
+    folder, version = firmware(sys.argv[1:])
+    boards = [b for b in BOARDS if os.path.exists(os.path.join(folder, b[0] + '-full.bin'))]
+    if not boards:
+        sys.exit('No firmware to flash in ' + folder)
+    for env, family, _ in boards:  # ESP Web Tools' manifest for each board
+        with open(os.path.join(folder, env + '.json'), 'w') as f:
+            json.dump({'name': 'Sensor node', 'version': version, 'new_install_prompt_erase': True,
+                       'builds': [{'chipFamily': family, 'parts': [{'path': env + '-full.bin', 'offset': 0}]}]}, f)
+    choices = ''.join(f'<label><input type="radio" name="board" value="{env}"{" checked" if i == 0 else ""}> {name}</label>'
+                      for i, (env, _, name) in enumerate(boards))
+    page = (PAGE.replace('__CHOICES__', choices).replace('__FIRST__', boards[0][0]).replace('__VERSION__', version)
+            .replace('__BOARDS__', json.dumps({env: name for env, _, name in boards})))
+    with open(os.path.join(folder, 'index.html'), 'w', encoding='utf-8') as f:
+        f.write(page)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), handler)  # this computer only
+    url = f'http://localhost:{PORT}/'
+    print(f'Flashing {version} from {url}  (Ctrl+C stops it)')
+    threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

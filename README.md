@@ -27,7 +27,9 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
 
    - The HC-SR501 wants 4.5 V or more on VCC: take it from the battery or 5 V, not from 3.3 V.
    - The RCWL-0516 is often fed from 3.3 V; test it. Mount it at least 10 cm from the board's antenna, facing away.
-3. **Flash it.** Plug the board in by USB:
+3. **Flash it.** Plug the board in by USB and run `python tools/flasher.py`: in the page it opens, in Chrome or Edge,
+   choose the board and press **Flash**, then **Read its fingerprint**, and print the label it makes. It flashes the
+   newest release; `--local` flashes your own builds. Or with PlatformIO:
 
    ```
    pio run -e esp32c3 -t upload     # or esp32c6, or esp32dev
@@ -35,9 +37,10 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
    ```
 
 4. **Pair it.**
-   1. On the hub's **Nodes and pairing** page, press **Add a sensor** and choose a sensor node. This opens pairing for 2
-      minutes.
-   2. Reset the node. It prints its fingerprint, such as `1ABE-D096-357D-8C21`. Write it on the node's label.
+   1. On the hub's **Nodes and pairing** page, **Add a node** takes you through the rest, ticking each step. Allow
+      pairing there, for 2 minutes.
+   2. Reset the node. It flashes yellow while it looks for the hub, and prints its fingerprint, such as
+      `1ABE-D096-357D-8C21`, which is on the label the flasher printed.
    3. The hub lists the node with that fingerprint. Approve it when they match, and name the sensor, such as "Back
       door".
    4. The node prints `Paired, on channel N`.

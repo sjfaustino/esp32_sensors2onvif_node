@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- `tools/flasher.py` flashes a node from the browser, from the newest release or your own builds, reads its fingerprint
+  and prints its label.
+
 ## [0.1.0] - 2026-11-22
 
 The first numbered release. It speaks to the hub's 0.5.0 or later, whose Sensors page sets each node's
