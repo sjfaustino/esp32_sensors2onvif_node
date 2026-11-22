@@ -140,7 +140,16 @@ def main():
             if not os.path.exists(C6_FIRMWARE):
                 print('SKIP the update: build the esp32c6 environment first')
             else:
-                image = open(C6_FIRMWARE, 'rb').read()
+                # Signed as a node's firmware, with the test key the hub's PC build trusts in place of the project's.
+                sys.path.insert(0, os.path.join(HUB_DIR, 'tools'))
+                import sign_firmware
+                from cryptography.hazmat.primitives import serialization
+                with open(os.path.join(HUB_DIR, 'test', 'firmware-test-key.pem'), 'rb') as f:
+                    test_key = serialization.load_pem_private_key(f.read(), password=None)
+                raw = open(C6_FIRMWARE, 'rb').read()
+                code, reply = api('PUT', '/api/node-firmware', raw)
+                check('the hub refuses this project\'s firmware unsigned', code == 400 and b'not signed' in reply, reply)
+                image = sign_firmware.sign(raw, test_key, node=True)
                 code, reply = api('PUT', '/api/node-firmware', image)
                 version = json.loads(reply).get('version', '') if code == 200 else ''
                 check('the hub takes this project\'s firmware for the C6 and finds its version', code == 200 and json.loads(reply).get('chip') == 'ESP32-C6' and version, reply)
@@ -171,6 +180,15 @@ def main():
                         if offset == len(fetched):
                             fetched += data
                 check(f'the node fetches all {len(image)} bytes, each part signed for it', fetched == image, (len(fetched), len(image)))
+                # What the node checks before it runs the update (node_update.cpp): the signature, as a node's, and the
+                # release number, not lower than its own.
+                import hashlib
+                try:
+                    test_key.public_key().verify(fetched[-72:-8], sign_firmware.NODE_CONTEXT + hashlib.sha512(fetched[:-72]).digest())
+                    good = fetched[-84:-80] == sign_firmware.built_release(node=True).to_bytes(4, 'little') and fetched[-80:-72] == sign_firmware.RELEASE_MAGIC
+                except Exception:
+                    good = False
+                check('and what it fetched is signed as a node\'s firmware, with this release\'s number', good)
                 print(f'     ({len(image) // 800 + 1} asks, {time.time() - started:.1f} s through the PC build)')
         finally:
             hub.stop()

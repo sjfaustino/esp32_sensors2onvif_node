@@ -8,7 +8,14 @@
 #include "node_io.h"
 #include "node_pairing.h"
 #include "node_radio.h"
+#include "s2o_fw_sig.h"
 #include "version.h"
+
+// The public half of the key that signs the node's firmware, as the hub's (hub/include/config.h). A node built to
+// trust another key names its public half in config.h; it then takes updates signed only with that key.
+#ifndef FIRMWARE_PUBLIC_KEY
+#define FIRMWARE_PUBLIC_KEY "6916f0b42782640b9938de592599bb604a38815633937c87529c425846687e68"
+#endif
 
 static const uint32_t UPDATE_MAX_S = 300;  // a firmware update that takes longer is given up
 static const uint32_t PART_WAIT_MS = 300;  // for the parts of an update the node asked for
@@ -89,6 +96,8 @@ void updateFirmware(NwKept& k) {
   Serial.println("Fetching a firmware update from the hub.");
   uint32_t image = 0, size = 0, offset = 0, started = millis();
   esp_ota_handle_t ota = 0;
+  // The file ends in a signature (s2o_fw_sig.h), held back from flash and checked before the update can start.
+  S2oFirmwareSig sig;
   bool begun = false, failed = false, stop = false;
   int silent = 0;
   const Pairing& hub = pairing();
@@ -123,7 +132,7 @@ void updateFirmware(NwKept& k) {
         size = part.size;
         Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)size);
         if (npSameVersion(part.data, part.len, VERSION) || image == k.refused || (image == k.failedImage && k.failures >= UPDATE_TRIES) ||
-            size > target->size) {
+            size > target->size || !sig.begin(size)) {
           Serial.println("Not taken: it is this version, it was undone or failed before, or it does not fit.");
           k.updateReady = false;
           stop = true;
@@ -138,7 +147,8 @@ void updateFirmware(NwKept& k) {
         break;  // now for the first parts
       }
       if (!begun || part.image != image || part.offset != offset) continue;  // one missed before it: asked for again
-      if (esp_ota_write(ota, part.data, part.len) != ESP_OK) {
+      size_t forFlash = sig.take((const uint8_t*)part.data, part.len);       // the signature at the end stays out of flash
+      if (forFlash && esp_ota_write(ota, part.data, forFlash) != ESP_OK) {
         failed = true;
         break;
       }
@@ -149,6 +159,18 @@ void updateFirmware(NwKept& k) {
     silent = progress ? 0 : silent + 1;
   }
   if (begun && !failed && !stop && offset >= size) {
+    // Only firmware signed with the project's key as a node's, and no release older than this one, ever runs: a hub
+    // that is not the project's, or someone with its password, cannot put any other on the node. Refused, it is not
+    // fetched again.
+    uint8_t key[32];
+    if (!s2oFirmwareKey(FIRMWARE_PUBLIC_KEY, key) || !sig.good(key, S2O_FW_NODE_CONTEXT) || sig.release() < (int64_t)NODE_RELEASE) {
+      Serial.println("Not taken: the update is not signed for this node, or is an older release than this one.");
+      esp_ota_abort(ota);
+      k.failedImage = image;
+      k.failures = UPDATE_TRIES;
+      k.updateReady = false;
+      return;
+    }
     // The image checks itself; then the chip starts it once. It stays only once a report reaches the hub.
     if (esp_ota_end(ota) == ESP_OK && esp_ota_set_boot_partition(target) == ESP_OK) {
       Preferences p;

@@ -58,7 +58,7 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
    - Move the node until it gives 3 blinks. The hub's **Walk test** page shows each sensor firing too.
    - An HC-SR501 needs a minute after power-up to settle; set its jumper to H (repeat).
 7. **Done.** The node reports every 2 hours that it is alive, and at once when it detects something. Later firmware goes
-   over the air: put `.pio/build/<board>/firmware.bin` on the hub's Nodes and pairing page under **Node firmware**.
+   over the air: sign the build (see Building and flashing) and put it on the hub's Nodes and pairing page under **Node firmware**.
 
 Keep the USB monitor open for the first run, until a real node has proved pairing, sleep and range.
 
@@ -94,7 +94,7 @@ A sensor that needs more than an output pin, such as a laser distance sensor set
 ## Building and flashing
 
 The messages come from the hub's project, a git submodule in `hub/` pinned to one of its commits: every build takes
-`hub/lib/s2o_proto`, so the node speaks the messages of exactly that hub. After cloning, and after each pull that moves
+`hub/lib/s2o_proto`, and `hub/lib/monocypher` to check the signature on its updates, so the node speaks the messages of exactly that hub. After cloning, and after each pull that moves
 the pin, run `git submodule update --init`. To take a newer hub, `git -C hub pull`, test, and commit the new pin.
 
 ```
@@ -102,8 +102,16 @@ pio run -e esp32c6 -t upload      # or -e esp32c3, -e esp32c3_oled, or -e esp32d
 pio device monitor
 ```
 
-The first time, flash it over USB. After that, `.pio/build/esp32c6/firmware.bin` (or `esp32c3`, or `esp32dev`) can go on the hub's
-Nodes and pairing page under **Node firmware**, and the nodes update themselves over the air.
+The first time, flash it over USB. After that, updates go over the air, signed: the hub and the nodes take only node
+firmware signed with the project's key, and a node no release older than its own. Sign the build with the hub's tool,
+which reads the key from `~/.sensors2onvif/firmware-signing-key.pem` (see the hub's `tools/sign_firmware.py`):
+
+```
+python hub/tools/sign_firmware.py --node .pio/build/esp32c6/firmware.bin firmware-signed.bin
+```
+
+and put `firmware-signed.bin` on the hub's Nodes and pairing page under **Node firmware**; the nodes update themselves.
+A node on firmware from before signing takes a signed file too, and checks every update after it.
 
 ## Pairing
 
@@ -182,7 +190,7 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
   page shows them, and the hub sets **Report this node silent after** from the report time by itself; set it on the
   hub's Sensors page to choose another. A restart for a crash, the watchdog or a brownout is logged on the hub, as it
   often comes before a node fails: a weak battery or a bad wire.
-- **An update is ready:** put the node's `firmware.bin` on the hub's Nodes and pairing page under **Node firmware**. After a report
+- **An update is ready:** put the node's signed `firmware.bin` on the hub's Nodes and pairing page under **Node firmware**. After a report
   with nothing else to send, and its battery not low, the node fetches it over ESP-NOW, a minute or so for 1 MB, into the
   chip's spare firmware slot, and restarts into it. If an input comes on meanwhile it stops at once to report it, and
   tries again later. The new firmware is kept once a report reaches the hub; if it cannot within 3 tries, or it crashes,
