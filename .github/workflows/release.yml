@@ -1,0 +1,85 @@
+# Publishes a release when a version is tagged on main, such as v0.1.0: the firmware for every board, named after the
+# version, and that version's part of CHANGELOG.md as the notes. Each .bin is signed as a node's firmware with the
+# FIRMWARE_SIGNING_KEY secret (the hub's tools/sign_firmware.py --node), for the hub's Nodes and pairing page; each
+# -full.bin sets up a blank board over USB; each .elf reads a crash from that build. SHA256SUMS lists them all.
+# GitHub's build attestations need a public repository, so this private one's releases go without.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0  # tools/version.py names the firmware, and numbers the release, with git describe
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'hub/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio cryptography
+
+      - name: Firmware for every board
+        run: pio run -e esp32c6 -e esp32c3 -e esp32c3_oled -e esp32dev
+
+      # The node takes only updates signed with the key its firmware names, so the secret must be that key.
+      - name: Sign the firmware and list what is released
+        shell: bash
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: |
+          v="$GITHUB_REF_NAME"
+          grep -q "^## \[${v#v}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${v#v}"; exit 1; }
+          [ -n "$FIRMWARE_SIGNING_KEY" ] || { echo "The FIRMWARE_SIGNING_KEY secret is not set"; exit 1; }
+          trusted=$(sed -n 's/^#define FIRMWARE_PUBLIC_KEY "\([0-9a-f]*\)"/\1/p' src/node_update.cpp)
+          [ "$(python hub/tools/sign_firmware.py --public)" = "$trusted" ] || { echo "The signing key is not the one in src/node_update.cpp"; exit 1; }
+          grep -q "#define NODE_RELEASE [1-9]" include/version.h || { echo "The build has no release number: is the tag on this commit?"; exit 1; }
+          mkdir out
+          for board in esp32c6 esp32c3 esp32c3_oled esp32dev; do
+            python hub/tools/sign_firmware.py --node ".pio/build/$board/firmware.bin" "out/sensor-node-$v-$board.bin"
+            cp ".pio/build/$board/firmware.elf" "out/sensor-node-$v-$board.elf"
+            cp ".pio/build/$board/firmware.factory.bin" "out/sensor-node-$v-$board-full.bin"
+          done
+          python -m zipfile -c "out/sensor-node-$v-notices.zip" hub/THIRD_PARTY_NOTICES.md hub/LICENSE hub/licenses/ LICENSE
+          (cd out && sha256sum * | sed 's/ \*/  /' > SHA256SUMS)
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$GITHUB_REF_NAME"
+          awk -v head="## [${v#v}]" 'index($0, head) == 1 {on = 1; next} /^## / || /^\[[^]]*\]: / {on = 0} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Updating nodes
+
+          Put the `.bin` for the nodes' board, the one without `-full`, on the hub's Nodes and pairing page under **Node
+          firmware**. Each node of that chip fetches it after its next report, and keeps it once it reaches the hub. The
+          hub and the nodes take only firmware signed with the project's key, and a node no release older than its own.
+
+          ### A new node
+
+          Write the `-full.bin` for its board to the whole of a blank board at address 0, with
+          [ESP Tool](https://espressif.github.io/esptool-js/) in Chrome or Edge, or `esptool.py write_flash 0x0 <file>`, then
+          pair it and set its sensor and pins on the hub's Sensors page, as the README says.
+
+          `SHA256SUMS` lists each file's SHA-256. The firmware contains software by others under their own licences, listed
+          in the `notices` file; the ESP32-C3 board with a screen also contains U8g2 (BSD-2-Clause, Oliver Kraus).
+          EOF
+          gh release create "$v" out/* --title "$v" --notes-file notes.md --verify-tag

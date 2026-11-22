@@ -1,0 +1,30 @@
+# Changelog
+
+What changed in each release of the sensor node, newest first. Versions follow [semantic versioning](https://semver.org)
+from 1.0.0; before that, a new minor version may need the hub's newest release. Each names the hub release it speaks to.
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+The first numbered release. It needs a hub of the same day's release or later, whose Sensors page sets each node's
+hardware and whose Nodes and pairing page takes signed node firmware.
+
+### The node
+
+- Wakes when its sensor fires or on a timer, tells the hub over ESP-NOW, sealed with a key of its own from pairing, and
+  keeps telling it until the hub confirms. Alerts that the hub did not confirm wait, with their time, and go oldest first.
+- Pairs with the hub by public keys, with a fingerprint to check on its label or screen.
+- One firmware for every node of a chip: the kind of sensor, and the pins of the sensor, a tamper switch and the
+  battery, are set for each node on the hub's Sensors page and kept in the node's flash. The node checks them against
+  its chip and board, and says on the hub which it runs.
+- Updates its firmware from the hub over ESP-NOW, and runs only firmware signed with the project's key as a node's, and
+  no release older than its own. It keeps a new firmware once it has reached the hub, and otherwise goes back.
+- Reports its battery, saves it when low and stops before it is flat; tells the hub why it last restarted, and how often.
+- A walk test on its LED, a range test against the hub or a range station, and a test for a radar set off by the
+  node's own radio.
+
+### Tests
+
+- Unit tests of the messages and every decision a wake makes, an update's included; the node's message code checked
+  against the hub's PC build on every push.
