@@ -5,6 +5,10 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- Each input is pulled by the chip's own resistor, awake and asleep: a sensor to its quiet level, down for one that
+  goes high while it detects and up for one that goes low, and the tamper switch up, so an opened case or a cut tamper
+  wire reads as open. An input with nothing on it no longer floats and picks up noise, as a node on the bench showed.
+
 - The tamper switch is reported at once after power-up. The node waited out its sensor's warmup first, up to a minute for
   an HC-SR501, so someone who cut its power and put it back had that long to open it unreported.
 

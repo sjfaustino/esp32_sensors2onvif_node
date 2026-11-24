@@ -4,6 +4,10 @@
 #include <esp_sleep.h>
 #include <esp_timer.h>
 #include <sdkconfig.h>
+#include <driver/gpio.h>
+#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+#include <driver/rtc_io.h>
+#endif
 #include "node_hardware.h"
 #include "node_hw.h"
 #include "node_wake.h"
@@ -18,7 +22,12 @@ void ioBegin() {
   INPUTS[0] = {hw.sensorPin, npSensorProfile(hw.sensor).activeHigh, NP_SENSOR_INPUT};
   INPUT_COUNT = 1;
   if (hw.tamperPin != S2O_PIN_NONE) INPUTS[INPUT_COUNT++] = {hw.tamperPin, true, NP_TAMPER_INPUT};
-  for (int i = 0; i < INPUT_COUNT; i++) pinMode(INPUTS[i].pin, INPUT);
+  for (int i = 0; i < INPUT_COUNT; i++) {
+#if !SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+    gpio_hold_dis((gpio_num_t)INPUTS[i].pin);  // held through the sleep before; free again
+#endif
+    pinMode(INPUTS[i].pin, npInputPull(INPUTS[i].number, INPUTS[i].activeHigh) == NP_PULL_UP ? INPUT_PULLUP : INPUT_PULLDOWN);
+  }
   pinMode(FORGET_BUTTON_PIN, INPUT_PULLUP);
 #if LED_PIN >= 0 && !LED_RGB
   digitalWrite(LED_PIN, LED_ACTIVE_LOW ? HIGH : LOW);  // off before it drives the pin, so it does not flash at each wake
@@ -198,6 +207,33 @@ void sleepMs(uint64_t ms, bool wakeOnInputs) {
     if (mask & ~high) esp_sleep_enable_ext1_wakeup_io(mask & ~high, ESP_EXT1_WAKEUP_ANY_LOW);
 #endif
   }
+  // Each input keeps its pull while asleep: an RTC pin by the RTC's own resistors, whose power stays on for them; a pin
+  // without, on an ESP32-C3, by holding its state through the sleep.
+  for (int i = 0; i < INPUT_COUNT; i++) {
+    gpio_num_t pin = (gpio_num_t)INPUTS[i].pin;
+    bool up = npInputPull(INPUTS[i].number, INPUTS[i].activeHigh) == NP_PULL_UP;
+#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+    if (rtc_gpio_is_valid_gpio(pin)) {
+      rtc_gpio_init(pin);
+      rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+      if (up) {
+        rtc_gpio_pulldown_dis(pin);
+        rtc_gpio_pullup_en(pin);
+      } else {
+        rtc_gpio_pullup_dis(pin);
+        rtc_gpio_pulldown_en(pin);
+      }
+    }
+#else
+    gpio_set_pull_mode(pin, up ? GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY);
+    gpio_hold_en(pin);
+#endif
+  }
+#if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
+  if (INPUT_COUNT) esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // the RTC pins' pulls need it
+#else
+  if (INPUT_COUNT) gpio_deep_sleep_hold_en();
+#endif
   if (ledUsed) led(0, 0);
   screenOff();
 #if LED_PIN >= 0 && !LED_RGB

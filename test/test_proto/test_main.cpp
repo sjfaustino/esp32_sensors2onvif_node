@@ -457,6 +457,10 @@ static void each_sensor_and_battery_is_known_and_settings_are_checked() {
   TEST_ASSERT_TRUE(npSettled(10000, 60, true));    // but the tamper switch opened: report now
   TEST_ASSERT_TRUE(npSettled(60000, 60, false));
   TEST_ASSERT_TRUE(npSettled(0, 0, false));
+  // Each input pulled to its quiet level, the tamper switch up so a cut wire reads as open.
+  TEST_ASSERT_EQUAL(NP_PULL_DOWN, npInputPull(NP_SENSOR_INPUT, true));
+  TEST_ASSERT_EQUAL(NP_PULL_UP, npInputPull(NP_SENSOR_INPUT, false));
+  TEST_ASSERT_EQUAL(NP_PULL_UP, npInputPull(NP_TAMPER_INPUT, true));
   TEST_ASSERT_FALSE(npSensorProfile(S2O_SENSOR_GENERIC_LOW).activeHigh);
   TEST_ASSERT_TRUE(npSensorProfile(99).activeHigh);  // unknown: generic, active high
   TEST_ASSERT_EQUAL(4200, npCell(S2O_CELL_LITHIUM).fullMv);

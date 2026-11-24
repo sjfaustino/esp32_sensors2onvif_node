@@ -9,6 +9,13 @@
 // The sensor is input 1 on the hub, and a tamper switch input 2, whichever pins they are on.
 const uint8_t NP_SENSOR_INPUT = 1, NP_TAMPER_INPUT = 2;
 
+// Which way an input is pulled, by the chip's own resistor, awake and asleep, so a pin with nothing on it never floats
+// and picks up noise. A sensor is pulled to its quiet level: down for one whose output goes high while it detects, up
+// for one that goes low; a sensor not wired in, or a wire come loose, reads as quiet. The tamper switch, closed to ground
+// while the case is shut, is pulled up, so an opened case and a cut tamper wire alike read as open and are reported.
+enum NpPull : uint8_t { NP_PULL_DOWN, NP_PULL_UP };
+inline NpPull npInputPull(uint8_t number, bool activeHigh) { return number == NP_TAMPER_INPUT || !activeHigh ? NP_PULL_UP : NP_PULL_DOWN; }
+
 // What a kind of sensor needs, from the modules' usual datasheets and common experience: docs/hardware.md says how to
 // power and mount each.
 struct NpSensorProfile {
