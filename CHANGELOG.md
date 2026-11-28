@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- A release's files are named `sensors2onvif-node-...`, as the project is; `tools/flasher.py` still flashes the
+  releases before, named `sensor-node-...`.
+
 - A printable case, in `hardware/case/`: base and lid as STL files, made from a parametric OpenSCAD model, with a
   check that nothing in it collides. `docs/hardware.md` says how it goes together.
 

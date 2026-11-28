@@ -152,10 +152,13 @@ def firmware(args):
     out = os.path.join(ROOT, '.pio', 'flasher', tag)
     os.makedirs(out, exist_ok=True)
     subprocess.run(['gh', 'release', 'download', tag, '--pattern', '*-full.bin', '--dir', out, '--clobber'], cwd=ROOT, check=True)
-    for env, _, _ in BOARDS:  # sensor-node-v0.1.0-esp32c6-full.bin, as BOARD-full.bin
-        name = f'sensor-node-{tag}-{env}-full.bin'
-        if os.path.exists(os.path.join(out, name)):
-            os.replace(os.path.join(out, name), os.path.join(out, env + '-full.bin'))
+    # sensors2onvif-node-v0.4.0-esp32c6-full.bin, as BOARD-full.bin; sensor-node-... from releases before 0.4.0
+    for env, _, _ in BOARDS:
+        for prefix in ('sensors2onvif-node', 'sensor-node'):
+            name = f'{prefix}-{tag}-{env}-full.bin'
+            if os.path.exists(os.path.join(out, name)):
+                os.replace(os.path.join(out, name), os.path.join(out, env + '-full.bin'))
+                break
     return out, tag
 
 

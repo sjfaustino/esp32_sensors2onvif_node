@@ -55,11 +55,11 @@ jobs:
           grep -q "#define NODE_RELEASE [1-9]" include/version.h || { echo "The build has no release number: is the tag on this commit?"; exit 1; }
           mkdir out
           for board in esp32c6 esp32c3 esp32c3_oled esp32dev; do
-            python hub/tools/sign_firmware.py --node ".pio/build/$board/firmware.bin" "out/sensor-node-$v-$board.bin"
-            cp ".pio/build/$board/firmware.elf" "out/sensor-node-$v-$board.elf"
-            cp ".pio/build/$board/firmware.factory.bin" "out/sensor-node-$v-$board-full.bin"
+            python hub/tools/sign_firmware.py --node ".pio/build/$board/firmware.bin" "out/sensors2onvif-node-$v-$board.bin"
+            cp ".pio/build/$board/firmware.elf" "out/sensors2onvif-node-$v-$board.elf"
+            cp ".pio/build/$board/firmware.factory.bin" "out/sensors2onvif-node-$v-$board-full.bin"
           done
-          python -m zipfile -c "out/sensor-node-$v-notices.zip" hub/THIRD_PARTY_NOTICES.md hub/LICENSE hub/licenses/ LICENSE
+          python -m zipfile -c "out/sensors2onvif-node-$v-notices.zip" hub/THIRD_PARTY_NOTICES.md hub/LICENSE hub/licenses/ LICENSE
           (cd out && sha256sum * | sed 's/ \*/  /' > SHA256SUMS)
 
       - name: Publish the release
