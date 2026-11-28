@@ -60,7 +60,7 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
      a weak one, and stays on for a second when the hub did not confirm.
    - Move the node until it gives 3 blinks. The hub's **Walk test** page shows each sensor firing too.
    - An HC-SR501 needs a minute after power-up to settle; set its jumper to H (repeat).
-7. **Done.** The node reports every 2 hours that it is alive, and at once when it detects something. Later firmware goes
+7. **Done.** The node reports every 10 minutes that it is alive, and at once when it detects something. Later firmware goes
    over the air: sign the build (see Building and flashing) and put it on the hub's Nodes and pairing page under **Node firmware**.
 
 Keep the USB monitor open for the first run, until a real node has proved pairing, sleep and range.
@@ -194,7 +194,8 @@ To check a mounted node, press its reset button: the first flashes say whether t
   after twice as long each time, up to 10 minutes, so a hub that is down for a day does not empty the battery. Up to 8
   alerts are kept, each sent with how long ago it happened, oldest first, so the hub files each as a past event at its
   own time. A new alert is still sent at once.
-- **Nothing happened:** every 2 hours it reports that it is alive, for each of its inputs. That and the 5 seconds above
+- **Nothing happened:** every 10 minutes it reports that it is alive, for each of its inputs, so the hub notices a node
+  that dies, is jammed or is taken in about 20 minutes. That and the 5 seconds above
   can be changed under the node's settings on the hub's Sensors page, without flashing it again; the node takes them with
   the hub's next confirmation.
 - **Every report is sealed,** so someone listening cannot read which input fired, whether it is on, or the battery level.

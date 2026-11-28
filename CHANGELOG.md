@@ -5,6 +5,10 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- A node reports that it is alive every 10 minutes unless the hub says otherwise, not every 2 hours: one that dies, is
+  jammed or is taken is noticed in about 20 minutes. Each report keeps it awake about a tenth of a second, some 0.8 mAh
+  a day, measured on a classic ESP32.
+
 - The node names itself the sensors2onvif node as it starts, and no longer logs `nvs_open failed: NOT_FOUND` at each
   start until the hub sets its hardware: that was its own look for settings not made yet, which read as a fault.
 

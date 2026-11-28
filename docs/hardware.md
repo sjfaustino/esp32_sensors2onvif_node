@@ -59,8 +59,9 @@ sleeping chip uses some 10.
 | LD2410 (radar) | About 80 mA, all the time | Mains only. |
 
 A cell's life is its capacity over the node's average current: the board asleep, the sensor, the divider, and a little
-for each report. The node reports it is alive every 2 hours, so on an HC-SR501 the cell's own self-discharge and how
-often the sensor fires matter most. Below 20% the node reports that it is alive three times less often, and below
+for each report. The node reports it is alive every 10 minutes, each report keeping it awake about a tenth of a second,
+some 0.8 mAh a day; so on an HC-SR501 the board's own sleep current, the cell's self-discharge and how often the sensor
+fires matter most. Below 20% the node reports that it is alive three times less often, and below
 3.2 V it stops watching and waits for a solar panel to bring the cell back to 3.4 V; the hub reports it silent meanwhile.
 A lithium cell must not be charged below 0 °C: outdoors, use a charger module that checks the temperature.
 

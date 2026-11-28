@@ -35,8 +35,10 @@
 #define BATTERY_CHECK_S 3600
 
 // How often the node reports with nothing to report, so the hub can tell it is alive. The node tells the hub this time,
-// so the hub's "Report this node silent after" follows it unless set there.
-#define REPORT_EVERY_S (2 * 3600)
+// so the hub's "Report this node silent after" follows it unless set there. Every 10 minutes: a node that dies, is
+// jammed or is taken is then noticed in about 20 minutes, not hours, for some 0.8 mAh a day, as a report keeps the
+// node awake about a tenth of a second (measured on a classic ESP32, 2026-11-28).
+#define REPORT_EVERY_S (10 * 60)
 // While the sensor stays on, the node reports again this often, so the hub's alert goes on. Below the hub's alert time,
 // 10 seconds unless set for the sensor.
 #define ACTIVE_REPEAT_S 5
