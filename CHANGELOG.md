@@ -5,6 +5,10 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- The repository is public. A release is signed only from a commit on main whose Checks passed, in the release
+  environment, which only a v* tag may use, as the hub's are; and GitHub's build attestations now show each file was
+  built here, from the tagged commit.
+
 - A release's files are named `sensors2onvif-node-...`, as the project is; `tools/flasher.py` still flashes the
   releases before, named `sensor-node-...`.
 
