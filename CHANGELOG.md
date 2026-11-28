@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- Each push to main that Checks passes is flashed onto a real node beside a real hub, which must start it, still
+  paired, and reach the hub with it: `tools/hw_check.py`, run by `.github/workflows/node.yml`.
+
 ## [0.4.0] - 2026-11-28
 
 It speaks to the hub's 0.6.0 or later, as 0.3.0 does. Nodes on 0.3.0 take it from the hub's Nodes and pairing page,

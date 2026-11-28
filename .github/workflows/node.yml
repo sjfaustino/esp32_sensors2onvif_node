@@ -1,0 +1,39 @@
+# A real node beside the real hub, after each push to main that Checks has passed: the test node, a classic ESP32 paired
+# with the hub, is flashed with the build, restarted, and must reach the hub with it. tools/hw_check.py says what is
+# checked. It runs on the self-hosted runner on the PC beside the hub, labelled node, which reads the node's serial
+# port, the hub's address and the path of the hub's include/secrets.h from its .env file. Never for a pull request: one
+# from elsewhere could otherwise run on that PC.
+name: On a real node
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node  # one test node: a second run waits for the first
+  cancel-in-progress: false
+
+jobs:
+  node:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: [self-hosted, node]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          submodules: true
+          fetch-depth: 0  # the version is named with git describe
+
+      - name: Build it
+        shell: powershell
+        run: pio run -e esp32dev
+
+      - name: Onto the test node, and heard by the hub
+        shell: powershell
+        run: py tools/hw_check.py $env:NODE_PORT $env:HUB_HOST --secrets $env:HUB_SECRETS

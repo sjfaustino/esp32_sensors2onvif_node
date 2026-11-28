@@ -259,7 +259,12 @@ pio run -e host -d hub                               # the hub's PC build
 pio run -e esp32c6                                   # optional: hub_check fetches this firmware through the hub
 python tools/hub_check.py                            # the two together: pairing, a sealed alert, its confirmation and
                                                      # what comes with it, the info, and an update
+python tools/hw_check.py COM9 HUB --secrets PATH     # a real node, paired with a real hub, flashed with this build
+                                                     # (pio run -e esp32dev first) and heard by the hub
 ```
+
+After each push to main that Checks passes, `.github/workflows/node.yml` runs `tools/hw_check.py` on the PC beside the
+hub, with the test node on its USB port: the radio, the board's own pins and sleep, which the PC tests cannot show.
 
 `src/main.cpp` is each wake: what the node keeps through deep sleep, and how a wake reaches the board. The board is in
 files of its own: `node_io` (the inputs, LED, screen and sleep), `node_radio` (ESP-NOW), `node_pairing` (the hub it
