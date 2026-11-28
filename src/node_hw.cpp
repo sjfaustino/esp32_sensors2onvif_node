@@ -2,6 +2,7 @@
 
 #include "node_hw.h"
 #include <Preferences.h>
+#include <nvs.h>
 #include <sdkconfig.h>
 #include "config.h"
 #include "node_hardware.h"
@@ -31,10 +32,19 @@ static S2oHardware fromConfig() {
   return hw;
 }
 
+// Whether the hub ever set this node's hardware. Asked of the storage directly: Preferences logs an error for a store
+// not made yet, which a node never set up has, and it read as a fault on every start.
+static bool hardwareSaved() {
+  nvs_handle_t h;
+  if (nvs_open("hardware", NVS_READONLY, &h) != ESP_OK) return false;
+  nvs_close(h);
+  return true;
+}
+
 void loadHardware() {
   current = fromConfig();
   Preferences p;
-  if (!p.begin("hardware", true)) return;  // never set: config.h's
+  if (!hardwareSaved() || !p.begin("hardware", true)) return;  // never set: config.h's
   uint8_t d[9];
   if (p.getBytes("hw", d, sizeof(d)) == sizeof(d)) {
     S2oHardware saved;

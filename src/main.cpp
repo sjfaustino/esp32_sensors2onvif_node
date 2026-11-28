@@ -210,7 +210,7 @@ void setup() {
     kept.walkAtPowerUp = kept.restart == S2O_RESTART_POWER || kept.restart == S2O_RESTART_BUTTON;
     char mine[FINGERPRINT_SIZE];
     fingerprint(pairing().nodePublic, mine);
-    Serial.printf("Sensor node %s, fingerprint %s, restart %u (%u so far).\n", VERSION, mine, (unsigned)kept.restart, (unsigned)kept.restarts);
+    Serial.printf("sensors2onvif node %s, fingerprint %s, restart %u (%u so far).\n", VERSION, mine, (unsigned)kept.restart, (unsigned)kept.restarts);
   }
   if (firstStart && digitalRead(FORGET_BUTTON_PIN) == LOW) {
     forgetHub();
