@@ -5,6 +5,11 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+It speaks to the hub's 0.6.0 or later, as 0.3.0 does. Nodes on 0.3.0 take it from the hub's Nodes and pairing page,
+tried on one node first; they then report every 10 minutes unless the hub's Node settings say otherwise.
+
 - An install page on GitHub Pages, https://sjfaustino.github.io/esp32_sensors2onvif_node/, flashes a node from Chrome or
   Edge with the newest release, reads its fingerprint and prints its label, with nothing to install: the page
   `tools/flasher.py` serves, built from each release's files after checking them against its SHA256SUMS.
