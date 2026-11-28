@@ -5,6 +5,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- A printable case, in `hardware/case/`: base and lid as STL files, made from a parametric OpenSCAD model, with a
+  check that nothing in it collides. `docs/hardware.md` says how it goes together.
+
 ## [0.3.0] - 2026-11-28
 
 It speaks to the hub's 0.6.0 or later, as 0.2.0 does; the hub's 0.8.0 or later also flags a node whose hardware was

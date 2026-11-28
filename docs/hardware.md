@@ -66,6 +66,19 @@ A lithium cell must not be charged below 0 °C: outdoors, use a charger module t
 
 ## The case and where it goes
 
+### A printable case
+
+`hardware/case/` has a case to print: `node_case_base.stl` and `node_case_lid.stl`, made from `node_case.scad`, whose
+sizes are all parameters at its top. As it is, about 98 × 57 × 40 mm, it holds an ESP32-C6 DevKitC-1 and a
+single-18650 holder on the floor, between rails, each held with a pad of foam tape, and an HC-SR501 on two posts under
+the lid, its dome through the lid's round window. The sensor clears the board and the holder, so the lid fits either
+way round. Four M3 self-tapping screws hold the lid, countersunk flush; two keyhole slots in the back hang it on two
+screws 60 mm apart; a slot at one end lets a USB lead in; a notch on the rim marks the end for the board's antenna; and
+a small hole at the low end lets condensation out. Print both parts flat side down, in PETG where it gets warm or sunny.
+For another board, holder or sensor, change the sizes and run `fit_check.scad`, which checks that nothing collides.
+It is for an infrared sensor: a radar goes outside it, 10 cm or more from the antenna.
+
+
 - **Keep the antenna clear.** Not against metal, foil insulation or a mirror, and with the board's antenna end away from
   the wall. A metal box stops the radio altogether.
 - **Keep a radar away from the radio.** An RCWL-0516 can be set off by the node's own transmissions: mount it at least
