@@ -5,6 +5,13 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- An update over the air takes about a minute for 1 MB, not over 6: after the hub's 4 parts for each ask came, the node
+  still waited out the rest of 300 ms before asking for more. A classic ESP32's 1 MB never finished within the 5 minutes
+  an update may take, so it failed at 77% each time, and stopped trying that file after the third. Found by the first
+  real update, of the test node to 0.4.0.
+
+- Keeping an update no longer logs `nvs_erase_key fail: refused NOT_FOUND`, which read as a fault.
+
 - Each push to main that Checks passes is flashed onto a real node beside a real hub, which must start it, still
   paired, and reach the hub with it: `tools/hw_check.py`, run by `.github/workflows/node.yml`.
 

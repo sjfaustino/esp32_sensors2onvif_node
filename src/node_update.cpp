@@ -18,7 +18,10 @@
 #endif
 
 static const uint32_t UPDATE_MAX_S = 300;  // a firmware update that takes longer is given up
-static const uint32_t PART_WAIT_MS = 300;  // for the parts of an update the node asked for
+static const uint32_t PART_WAIT_MS = 300;  // for the parts of an update the node asked for, at most
+// The hub answers each ask with up to this many parts (the hub's docs/protocol.md). Once they are in, the node asks for
+// the next at once: it waited out PART_WAIT_MS each time, which made 1 MB take 6 minutes, past UPDATE_MAX_S.
+static const int PARTS_PER_ASK = 4;
 
 // The hub finds this in the firmware file put on it, to learn the version it will offer the nodes.
 static constexpr char VERSION_MARK[] = S2O_NODE_IMAGE_MARK NODE_VERSION;
@@ -75,8 +78,9 @@ void keepFirmware() {
   esp_ota_mark_app_valid_cancel_rollback();
   Preferences p;
   p.begin("node", false);
-  p.remove("trying");
-  p.remove("refused");
+  // Only those there: removing one that is not logs an error, which read as a fault as the update was kept.
+  for (const char* key : {"trying", "refused"})
+    if (p.isKey(key)) p.remove(key);
   p.end();
   Serial.println("The update reached the hub, so it is kept.");
 }
@@ -132,6 +136,7 @@ void updateFirmware(NwKept& k) {
     clearHeard();
     esp_now_send(hub.hubMac, ask, sizeof(ask));
     bool progress = false;
+    int parts = 0;
     uint32_t askedAt = millis(), left;
     Heard h;
     while ((left = npTimeLeft(askedAt, PART_WAIT_MS, millis())) > 0 && takeHeard(left, h)) {
@@ -147,7 +152,7 @@ void updateFirmware(NwKept& k) {
       result = update.part(part.image, part.offset, part.data, part.len);
       if (result == NpUpdate::IGNORED) continue;  // one missed before it: asked for again
       progress = true;
-      if (result != NpUpdate::PART_OK) break;
+      if (result != NpUpdate::PART_OK || ++parts == PARTS_PER_ASK) break;
     }
     silent = progress ? 0 : silent + 1;
   }
