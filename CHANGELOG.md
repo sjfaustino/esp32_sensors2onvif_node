@@ -5,6 +5,14 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- An install page on GitHub Pages, https://sjfaustino.github.io/esp32_sensors2onvif_node/, flashes a node from Chrome or
+  Edge with the newest release, reads its fingerprint and prints its label, with nothing to install: the page
+  `tools/flasher.py` serves, built from each release's files after checking them against its SHA256SUMS.
+
+- The README says what to do when something is wrong, from what the node's light or the hub shows; that a node whose
+  hardware was never chosen on the hub may report nothing; and that a node saving its battery goes back to reporting
+  as often once the battery is back at 30%, where it read as if the node stopped.
+
 - A node reports that it is alive every 10 minutes unless the hub says otherwise, not every 2 hours: one that dies, is
   jammed or is taken is noticed in about 20 minutes. Each report keeps it awake about a tenth of a second, some 0.8 mAh
   a day, measured on a classic ESP32.

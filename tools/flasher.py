@@ -3,6 +3,11 @@
   python tools/flasher.py              # the newest release's firmware, downloaded with gh
   python tools/flasher.py v0.1.0       # that release's
   python tools/flasher.py --local      # this checkout's own builds: pio run -e esp32c6 (and the other boards) first
+  python tools/flasher.py --site v0.4.0 ASSETS OUT   # the install page on GitHub Pages, from that release's files
+
+Most people need none of these: https://sjfaustino.github.io/esp32_sensors2onvif_node/ is the same page, for the
+newest release, built by .github/workflows/pages.yml with --site. ASSETS holds the release's -full.bin files and its
+SHA256SUMS, as `gh release download` leaves them; each file is checked against SHA256SUMS before it goes on the site.
 
 It serves a page on http://localhost:8765 and opens it. In Chrome or Edge, plug the board in by USB, choose its kind,
 and press Flash: ESP Web Tools writes the whole firmware, the -full.bin, at address 0. Then press Read its fingerprint:
@@ -11,6 +16,7 @@ pairing is checked against the label without a serial monitor. Browsers allow th
 as here, on localhost. Ctrl+C stops it.
 """
 import functools
+import hashlib
 import http.server
 import json
 import os
@@ -30,7 +36,7 @@ BOARDS = [  # PlatformIO environment, ESP Web Tools' chip family, what the page 
 ]
 PAGE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flash a sensor node</title>
+<title>Flash a sensors2onvif node</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
 <style>
   body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 24px 16px; color: #1b1f24; }
@@ -50,7 +56,7 @@ PAGE = r'''<!doctype html>
   @media print { body.printingLabel > :not(#label) { display: none !important; } body.printingLabel > #label { margin: 0; border: 0; } }
 </style></head><body>
 <h1>Flash a sensors2onvif node</h1>
-<p class="note">Firmware __VERSION__. In Chrome or Edge, with the board plugged in by USB.</p>
+<p class="note">Firmware __VERSION__. In Chrome or Edge, on a computer, with the board plugged in by a USB cable that carries data: some carry only power. <a href="https://github.com/sjfaustino/esp32_sensors2onvif_node#quickstart-one-node-one-sensor">What to do next</a>: pair it on the hub, choose its hardware there, and walk-test it.</p>
 <section class="card"><h2>1. Flash it</h2>
 <p class="note">Its whole firmware, written at address 0: a blank board, or one to start again from scratch, which forgets its hub and its settings.</p>
 __CHOICES__
@@ -162,14 +168,38 @@ def firmware(args):
     return out, tag
 
 
-def main():
-    folder, version = firmware(sys.argv[1:])
+def site(tag, assets, out):
+    """The install page's folder, from a release's files: each board's -full.bin, checked against SHA256SUMS first, as
+    BOARD-full.bin. The files are copied because a page cannot fetch a release's downloads from another site."""
+    sums = {}
+    with open(os.path.join(assets, 'SHA256SUMS'), encoding='utf-8') as f:
+        for line in f:
+            digest, _, name = line.strip().partition('  ')
+            sums[name.strip()] = digest.strip()
+    os.makedirs(out, exist_ok=True)
+    for env, _, _ in BOARDS:
+        names = [f'{prefix}-{tag}-{env}-full.bin' for prefix in ('sensors2onvif-node', 'sensor-node')]  # as firmware()
+        name = next((n for n in names if os.path.exists(os.path.join(assets, n))), None)
+        if not name:
+            continue
+        path = os.path.join(assets, name)
+        with open(path, 'rb') as f:
+            data = f.read()
+        if hashlib.sha256(data).hexdigest() != sums.get(name):
+            sys.exit(f"{name} does not match the release's SHA256SUMS")
+        with open(os.path.join(out, env + '-full.bin'), 'wb') as f:
+            f.write(data)
+    return out, tag
+
+
+def write_page(folder, version):
+    """The page and ESP Web Tools' manifest for each board in folder; the boards it has."""
     boards = [b for b in BOARDS if os.path.exists(os.path.join(folder, b[0] + '-full.bin'))]
     if not boards:
         sys.exit('No firmware to flash in ' + folder)
-    for env, family, _ in boards:  # ESP Web Tools' manifest for each board
+    for env, family, _ in boards:
         with open(os.path.join(folder, env + '.json'), 'w') as f:
-            json.dump({'name': 'Sensor node', 'version': version, 'new_install_prompt_erase': True,
+            json.dump({'name': 'sensors2onvif node', 'version': version, 'new_install_prompt_erase': True,
                        'builds': [{'chipFamily': family, 'parts': [{'path': env + '-full.bin', 'offset': 0}]}]}, f)
     choices = ''.join(f'<label><input type="radio" name="board" value="{env}"{" checked" if i == 0 else ""}> {name}</label>'
                       for i, (env, _, name) in enumerate(boards))
@@ -177,6 +207,18 @@ def main():
             .replace('__BOARDS__', json.dumps({env: name for env, _, name in boards})))
     with open(os.path.join(folder, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(page)
+
+
+def main():
+    if sys.argv[1:2] == ['--site']:
+        if len(sys.argv) != 5:
+            sys.exit(__doc__)
+        folder, version = site(*sys.argv[2:])
+        write_page(folder, version)
+        print('site for', version, 'in', folder)
+        return
+    folder, version = firmware(sys.argv[1:])
+    write_page(folder, version)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), handler)  # this computer only
     url = f'http://localhost:{PORT}/'

@@ -27,9 +27,11 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
 
    - The HC-SR501 wants 4.5 V or more on VCC: take it from the battery or 5 V, not from 3.3 V.
    - The RCWL-0516 is often fed from 3.3 V; test it. Mount it at least 10 cm from the board's antenna, facing away.
-3. **Flash it.** Plug the board in by USB and run `python tools/flasher.py`: in the page it opens, in Chrome or Edge,
-   choose the board and press **Flash**, then **Read its fingerprint**, and print the label it makes. It flashes the
-   newest release; `--local` flashes your own builds. Or with PlatformIO:
+3. **Flash it.** Plug the board in by USB and open the
+   [install page](https://sjfaustino.github.io/esp32_sensors2onvif_node/) in Chrome or Edge on a computer: choose the
+   board and press **Flash**, then **Read its fingerprint**, and print the label it makes. It flashes the newest release.
+   `python tools/flasher.py` serves the same page from this computer, for a release of your choice or, with `--local`,
+   your own builds. Or with PlatformIO:
 
    ```
    pio run -e esp32c3 -t upload     # or esp32c6, or esp32dev
@@ -48,8 +50,9 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
    If it does not pair, hold BOOT while resetting it, so it forgets the hub and pairs again.
 5. **Check it on the hub.**
    - On the **Sensors** page, under the node's **Hardware**, choose the sensor and the pins you wired, and save. The node
-     takes them after its next report and restarts into them; until then it runs an RCWL-0516 on GPIO 2 (GPIO 3 on a
-     C3). The same firmware serves every node of a chip, whatever is wired to it.
+     takes them after its next report and restarts into them. Until then it watches GPIO 2 (GPIO 3 on a C3) as it would
+     an RCWL-0516, and the hub lists it as **hardware not chosen**: a sensor on another pin, or one that goes low while
+     it detects, reports nothing. The same firmware serves every node of a chip, whatever is wired to it.
    - On the **Sensors** page, choose perimeter (alerts in every armed mode) or interior (only in Away).
    - On **Floor plan**, choose the sensor and tap where it is.
    - On the **Overview**, press **Test everything** with this sensor. It checks the hub, the NVR, Notifications and Home
@@ -184,6 +187,23 @@ On a board with an LED, the ESP32-C6 DevKit's RGB one or a C3 SuperMini's blue o
 
 To check a mounted node, press its reset button: the first flashes say whether the hub hears it from there.
 
+## When something is wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| No light at all after reset | No power, or a board without an LED. | Check the cell and its wiring; on USB, try another cable and port. The hub's ESP-NOW page shows whether the node reported. |
+| Red for a second after reset | The hub did not answer. | Is the hub on, and in range? Move the node nearer, or the hub higher; then reset the node again. If it paired on another channel, it finds the hub by itself within a few tries. |
+| 1 red flash | The hub heard it, weakly: alerts may be lost. | Move the node, or turn it so its antenna faces the hub, until it gives 2 or 3. |
+| It keeps flashing yellow | It is pairing and the hub does not hear it, or has not approved it. | Allow pairing on the hub's Nodes and pairing page, and approve the node there, once its fingerprint matches the label. |
+| The hub lists it as **hardware not chosen** | Nobody chose its sensor and pins on the hub. | Choose them under the node's **Hardware** on the Sensors page. Until then it may report nothing. |
+| The hub lists it as silent | It stopped reporting: flat, broken, out of range, or taken. | Look at it first: that is what silent is for. Then check its battery and its light after reset. |
+| It saves its battery | The battery is at 20% or less. | Charge or change the cell. A node on a solar panel comes back by itself. |
+| It detects nothing, or all the time | The sensor's pin, kind, or placement. | Check the hardware chosen on the hub against the wiring. An HC-SR501 needs a minute after power-up and its jumper on H; an RCWL-0516 10 cm from the antenna (see the self-trigger test). The hub's **Walk test** page shows each time it fires. |
+| An update does not take | Too little battery, the file not signed for the node, or the node crashed on it and went back. | The hub's Nodes and pairing page says which; the node tells the hub and does not take that file again. |
+
+To start again from scratch, flash it from the install page: it forgets its hub and its settings. To pair it with a
+hub again but keep the rest, hold BOOT while resetting it.
+
 ## What it does each time it wakes
 
 - **The sensor fired:** it sends an alert, again with the same report number every 300 ms until the hub confirms it. If
@@ -218,8 +238,9 @@ To check a mounted node, press its reset button: the first flashes say whether t
   tries again later. The new firmware is kept once a report reaches the hub; if it cannot within 3 tries, or it crashes,
   the chip goes back to the old one, which tells the hub and does not take that file again. Three failed fetches of one
   file also stop it trying that file.
-- **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 6 hours, and the hub
-  shows it is saving its battery and waits longer before calling it silent. Alerts go as always. It stops at 30%.
+- **The battery is low:** at 20% or less it reports that it is alive 3 times less often, every 30 minutes by default,
+  and the hub shows it is saving its battery and waits longer before calling it silent. Alerts go as always. Once the
+  battery is back at 30%, as when it is charged, it reports as often as before.
   This needs the battery's pin and kind, set under the node's **Hardware** on the hub.
 - **The battery is nearly flat,** below 3.2 V for a lithium-ion cell (2.8 V for LiFePO4): the radio's surge could restart the chip again and again, so it sends a
   last report and then only checks the battery each hour, watching nothing, until it is back at 3.4 V (3.0 V). A solar panel
