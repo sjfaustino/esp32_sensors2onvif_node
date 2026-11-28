@@ -45,9 +45,11 @@ PAGE = r'''<!doctype html>
   #label { width: 62mm; border: 1px dashed #8a929b; padding: 4mm; margin: 12px 0; }
   #label .what { font-size: 11px; }
   #label .fp { font: bold 17px ui-monospace, monospace; letter-spacing: 0.5px; margin: 2px 0; }
-  @media print { body * { visibility: hidden; } #label, #label * { visibility: visible; } #label { position: absolute; left: 0; top: 0; border: 0; } }
+  #label .light { font-size: 9px; line-height: 1.35; margin-top: 3px; border-top: 1px solid #b9c0c8; padding-top: 3px; }
+  /* Left out of the print, not just hidden, so the page's own length cannot add blank sheets after the label. */
+  @media print { body.printingLabel > :not(#label) { display: none !important; } body.printingLabel > #label { margin: 0; border: 0; } }
 </style></head><body>
-<h1>Flash a sensor node</h1>
+<h1>Flash a sensors2onvif node</h1>
 <p class="note">Firmware __VERSION__. In Chrome or Edge, with the board plugged in by USB.</p>
 <section class="card"><h2>1. Flash it</h2>
 <p class="note">Its whole firmware, written at address 0: a blank board, or one to start again from scratch, which forgets its hub and its settings.</p>
@@ -58,14 +60,32 @@ __CHOICES__
 <p class="note">The page restarts the node and reads the fingerprint it prints as it starts, to check when the hub's Nodes and pairing page lists it.</p>
 <button id="read" class="primary">Read its fingerprint</button>
 <div id="log" hidden></div>
-<div id="label" hidden><div class="what">Sensor node <span id="lbBoard"></span>, __VERSION__</div><div class="fp" id="lbFp"></div><div class="what">Approve on the hub only if it shows this fingerprint.</div></div>
+<div id="label" hidden><div class="what">sensors2onvif node <span id="lbBoard"></span>, __VERSION__</div><div class="fp" id="lbFp"></div><div class="what">Approve on the hub only if it shows this fingerprint.</div>
+<div class="light">Its light after a report: 3 green strong, 2 yellow fair, 1 red weak signal; red 1 s, the hub did not confirm.<br>
+Pairing: 1 yellow, looking for the hub; 2 yellow, approve it on the hub; 3 green, paired.</div></div>
 <button id="print" hidden>Print the label</button>
 </section>
 <script>
   const boards = __BOARDS__;
   for (const r of document.querySelectorAll("input[name=board]"))
     r.onchange = () => document.getElementById("install").setAttribute("manifest", r.value + ".json");
-  document.getElementById("print").onclick = () => print();
+  // Printed alone: moved to the top of the page while printing, where nothing else is laid out, then put back.
+  document.getElementById("print").onclick = () => {
+    const label = document.getElementById("label"),
+      home = label.parentNode,
+      next = label.nextSibling;
+    document.body.append(label);
+    document.body.classList.add("printingLabel");
+    addEventListener(
+      "afterprint",
+      () => {
+        document.body.classList.remove("printingLabel");
+        home.insertBefore(label, next);
+      },
+      { once: true },
+    );
+    print();
+  };
   document.getElementById("read").onclick = async () => {
     const log = document.getElementById("log");
     log.hidden = false;

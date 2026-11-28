@@ -5,6 +5,12 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- The project is named the sensors2onvif node, as its labels now say, beside the hub; its repository is
+  `esp32_sensors2onvif_node`, and links to the old name are sent on.
+
+- The flasher's label says what the node's light means: its blinks for the signal after each report, and while
+  pairing. It prints on one sheet: the rest of the page was hidden from the print but still took its room.
+
 - Each input is pulled by the chip's own resistor, awake and asleep: a sensor to its quiet level, down for one that
   goes high while it detects and up for one that goes low, and the tamper switch up, so an opened case or a cut tamper
   wire reads as open. An input with nothing on it no longer floats and picks up noise, as a node on the bench showed.

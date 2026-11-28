@@ -1,6 +1,6 @@
-# esp32_sensor_node
+# sensors2onvif node
 
-A battery sensor node for the [sensors2onvif hub](https://github.com/sjfaustino/esp32_sensors2onvif). It sleeps until its sensor fires, tells the
+The battery sensor node of [sensors2onvif](https://github.com/sjfaustino/esp32_sensors2onvif), for its hub. It sleeps until its sensor fires, tells the
 hub over ESP-NOW, keeps telling it until the hub confirms, and sleeps again. It pairs with the hub by itself, with
 public keys, so no key is typed in or flashed. The messages are the ones the hub's
 [docs/protocol.md](https://github.com/sjfaustino/esp32_sensors2onvif/blob/main/docs/protocol.md) describes.
