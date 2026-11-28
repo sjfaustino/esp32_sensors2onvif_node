@@ -1,11 +1,13 @@
 # The install page, on GitHub Pages: a node is flashed from the browser, with ESP Web Tools, its fingerprint read and its
-# label printed. Built from the newest release's -full.bin files, checked against its SHA256SUMS, each time a release is
-# published, or by hand from the Actions tab. See tools/flasher.py --site. As the hub's install page.
+# label printed. Built from the newest release's -full.bin files, checked against its SHA256SUMS, once the Release
+# workflow has published one, or by hand from the Actions tab. See tools/flasher.py --site. As the hub's install page.
+# Not on the release event: a release published with the workflow's own token starts no other workflow.
 name: Install page
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +21,7 @@ concurrency:
 
 jobs:
   pages:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
