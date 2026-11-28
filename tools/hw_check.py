@@ -3,8 +3,8 @@ cannot show, such as the radio, the board's own pins and sleep.
 
     python tools/hw_check.py COM9 192.168.1.236 --secrets C:\\path\\to\\secrets.h
 
-The node must be paired with that hub already. Only the program is written, at 0x10000, so the node keeps its pairing
-and its hardware settings, as an update from the hub would. Then it is restarted, as its reset button would, and must:
+The node must be paired with that hub already. Only the program is written, at 0x10000, and the record of which slot
+to start erased, so the node keeps its pairing and its hardware settings, as an update from the hub would. Then it is restarted, as its reset button would, and must:
 start this build, still paired; and reach the hub, which must list it with this build's version and a report from
 since the restart. The build is .pio/build/esp32dev/firmware.bin (pio run -e esp32dev first): the test node is a
 classic ESP32.
@@ -27,6 +27,7 @@ import serial
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV, CHIP, HUB_CHIP = 'esp32dev', 'esp32', 'ESP32'  # PlatformIO's environment, esptool's chip, the hub's name for it
 HEARD_WITHIN = 90  # seconds after the restart for the hub to list the report
+OTADATA = ('0xe000', '0x2000')  # which program slot the chip starts, in the partition table every node build uses
 
 
 def fail(text):
@@ -102,12 +103,16 @@ def main():
         fail(f"the hub offers {HUB_CHIP} nodes firmware {offered[0].get('version')}, which the node would take in place "
              "of this build: remove it from the hub's Node firmware first")
 
+    # The program goes in the first slot, app0. After an update over the air the chip starts the second, app1, as the
+    # otadata partition says: so that is erased too, and with none the chip starts app0. The pairing and the hardware
+    # settings are in nvs, which is left alone.
     print(f'flashing {version} to the node on {args.port}')
-    flash = subprocess.run([sys.executable, '-m', 'esptool', '--chip', CHIP, '--port', args.port, '--baud', '115200',
-                            '--after', 'no-reset', 'write-flash', '0x10000', image],
-                           capture_output=True, text=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
-    if flash.returncode != 0:
-        fail('esptool could not flash the node:\n' + (flash.stdout + flash.stderr)[-1500:])
+    for step in (['erase-region', OTADATA[0], OTADATA[1]], ['write-flash', '0x10000', image]):
+        flash = subprocess.run([sys.executable, '-m', 'esptool', '--chip', CHIP, '--port', args.port, '--baud', '115200',
+                                '--after', 'no-reset', *step],
+                               capture_output=True, text=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        if flash.returncode != 0:
+            fail(f'esptool could not {step[0]} the node:\n' + (flash.stdout + flash.stderr)[-1500:])
 
     started = time.time()
     said = restart_and_read(args.port, 40)
