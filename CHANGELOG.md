@@ -5,6 +5,11 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+It speaks to the hub's 0.6.0 or later, as 0.2.0 does; the hub's 0.8.0 or later also flags a node whose hardware was
+never chosen there. Nodes on 0.2.0 take it from the hub's Nodes and pairing page, tried on one node first.
+
 - The project is named the sensors2onvif node, as its labels now say, beside the hub; its repository is
   `esp32_sensors2onvif_node`, and links to the old name are sent on.
 
