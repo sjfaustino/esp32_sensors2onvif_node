@@ -78,6 +78,12 @@ a small hole at the low end lets condensation out. Print both parts flat side do
 For another board, holder or sensor, change the sizes and run `fit_check.scad`, which checks that nothing collides.
 It is for an infrared sensor: a radar goes outside it, 10 cm or more from the antenna.
 
+![The case closed, its sensor's dome through the lid](images/case-closed.png)
+
+![The case open: the board and the 18650 in the base, the sensor on the lid's posts](images/case-open.png)
+
+These are renders of the STL files, with the board, cell and sensor drawn in at their places, not photographs.
+
 
 - **Keep the antenna clear.** Not against metal, foil insulation or a mirror, and with the board's antenna end away from
   the wall. A metal box stops the radio altogether.
