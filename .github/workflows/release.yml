@@ -42,15 +42,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
-          run=""
+          # A commit can have several Checks runs, as its push to main's and its tag's: one that passed is enough, so a
+          # release does not wait out a second run of what was already checked. Otherwise one still running decides. "-"
+          # stands for none, so the three fields always read apart.
+          passed=-; running=-; count=0
           for i in $(seq 1 30); do  # the push that started Checks may take a moment to show
-            run=$(gh run list --commit "$GITHUB_SHA" --workflow Checks --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            [ -n "$run" ] && break
+            read -r passed running count < <(gh run list --commit "$GITHUB_SHA" --workflow Checks --limit 20 --json databaseId,status,conclusion \
+              --jq '"\([.[] | select(.conclusion == "success")][0].databaseId // "-") \([.[] | select(.status != "completed")][0].databaseId // "-") \(length)"')
+            [ "$passed" != - ] || [ "$running" != - ] || [ "${count:-0}" -gt 0 ] && break
             sleep 10
           done
-          [ -n "$run" ] || { echo "Checks never ran on $GITHUB_SHA"; exit 1; }
-          gh run watch "$run" --exit-status --interval 30 > /dev/null || { echo "Checks did not pass on $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"; exit 1; }
-          echo "Checks passed on $GITHUB_SHA"
+          if [ "$passed" = - ]; then
+            [ "$running" != - ] || { echo "Checks did not pass on $GITHUB_SHA, and none is running"; exit 1; }
+            gh run watch "$running" --exit-status --interval 30 > /dev/null || { echo "Checks did not pass on $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$running"; exit 1; }
+            passed=$running
+          fi
+          echo "Checks passed on $GITHUB_SHA: https://github.com/$GITHUB_REPOSITORY/actions/runs/$passed"
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
