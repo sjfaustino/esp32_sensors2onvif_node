@@ -172,8 +172,10 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   }
   // After a power-up or the reset button, the LED says at once whether the hub heard the node, and how well, even with
   // no alert to show it with: pressing reset is how to check a node where it is mounted.
-  if (firstStart && k.walkAtPowerUp && !shown) b.showSignal(ok);
-  else if (placing && !shown) b.showSignal(ok);
+  if (firstStart && k.walkAtPowerUp && !shown)
+    b.showSignal(ok);
+  else if (placing && !shown)
+    b.showSignal(ok);
   if (ok && (due || firstStart || k.infoDue)) {
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;

@@ -6,7 +6,7 @@
 #include "s2o_messages.h"
 
 const int NW_MAX_INPUTS = 4;
-const int NW_QUEUE = 8;  // alerts kept while the hub cannot be reached; when full, the newest stands for later ones
+const int NW_QUEUE = 8;              // alerts kept while the hub cannot be reached; when full, the newest stands for later ones
 const int64_t NW_PLACE_MAX_S = 600;  // placed, it reports every 2 s at most this long, even if the hub never says stop
 
 // From config.h.
@@ -78,8 +78,8 @@ class NwBoard {
   // never did; otherwise out is what came with the confirmation.
   virtual bool send(const S2oReport& r, S2oForNode& out) = 0;
   virtual void sendInfo(const S2oInfo& info) = 0;
-  virtual int lastSends() { return 1; }  // how many times the last send() sent its report
-  virtual void blinkToBeFound() {}       // the LED, for some seconds, so someone can tell which node this is
+  virtual int lastSends() { return 1; }         // how many times the last send() sent its report
+  virtual void blinkToBeFound() {}              // the LED, for some seconds, so someone can tell which node this is
   virtual void showSignal(bool confirmed) = 0;  // the walk test's LED, by the signal of the last confirmation
   virtual bool underTest() = 0;                 // running an update that has not reached the hub yet
   virtual void keepFirmware() = 0;              // it has: keep it

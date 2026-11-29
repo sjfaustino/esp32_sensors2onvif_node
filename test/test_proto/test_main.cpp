@@ -353,7 +353,7 @@ static void a_node_being_placed_reports_every_few_seconds() {
     TEST_ASSERT_EQUAL(2000, (int)s.ms);
   }
   TEST_ASSERT_EQUAL(infos + 1, w.b.infos);  // only with the regular report
-  w.b.clock += NW_PLACE_MAX_S;  // the hub never said stop: the node does
+  w.b.clock += NW_PLACE_MAX_S;              // the hub never said stop: the node does
   size_t before = w.b.sent.size();
   s = w.run();
   TEST_ASSERT_EQUAL(before, w.b.sent.size());
