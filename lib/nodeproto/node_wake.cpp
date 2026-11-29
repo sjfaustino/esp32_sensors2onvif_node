@@ -112,7 +112,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   // New activations join the queue, with the time they happened; one that stays on is one activation. A pulse that came
   // and went, too short to still be on now, is one as well: it is reported as an alert and then as gone off.
   int64_t now = b.now();
-  bool on[NW_MAX_INPUTS], sentAlert[NW_MAX_INPUTS] = {false}, prove[NW_MAX_INPUTS] = {false}, anyOn = false;
+  bool on[NW_MAX_INPUTS] = {false}, sentAlert[NW_MAX_INPUTS] = {false}, prove[NW_MAX_INPUTS] = {false}, anyOn = false;
   for (int i = 0; i < c.inputCount; i++) {
     bool fired = b.inputFired(i);
     on[i] = b.inputOn(i);
