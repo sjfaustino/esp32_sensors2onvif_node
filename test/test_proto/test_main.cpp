@@ -299,6 +299,8 @@ struct FakeBoard : NwBoard {
   void savePending(uint16_t n) override { pendingSaves.push_back(n); }
   std::vector<bool> modes;  // each change of mode the hub asked for
   void setLongRange(bool on) override { modes.push_back(on); }
+  bool sentLr = false;  // the next sends are confirmed in Long Range
+  bool lastSentLongRange() override { return sentLr; }
   void showSignal(bool) override { signals++; }
   bool underTest() override { return testing; }
   void keepFirmware() override {
@@ -467,6 +469,49 @@ static void long_range_follows_the_hub() {
   w.run();
   TEST_ASSERT_EQUAL(2, (int)w.b.modes.size());
   TEST_ASSERT_FALSE(w.b.modes[1] || w.k.longRange || w.b.lastInfo.longRange);
+}
+
+// Let to choose, it moves to Long Range after three sends in a row that the usual mode did not get through at its first
+// try, and back after three of its regular reports that the usual mode did, trying it first; never when not let.
+static void the_node_chooses_long_range_while_the_usual_mode_struggles() {
+  Wake w;
+  w.b.sendsEach = 4;  // each needs resending
+  for (int i = 0; i < 4; i++) {
+    w.b.clock += 7200;
+    w.run(i == 0);
+  }
+  TEST_ASSERT_EQUAL(0, (int)w.b.modes.size());  // not let to: it never moves
+  w.b.answer.longRangeAllowed = true;           // learned from the next confirmation, so counting starts with the send after it
+  for (int i = 0; i < 3; i++) {
+    w.b.clock += 7200;
+    w.run();
+  }
+  TEST_ASSERT_FALSE(w.k.longRange);
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_TRUE(w.k.longRange && w.k.choseLongRange);
+  TEST_ASSERT_EQUAL(1, (int)w.b.modes.size());
+  TEST_ASSERT_TRUE(w.b.lastInfo.longRange);  // said at once, so the hub answers it so
+  w.b.sendsEach = 1;                         // the usual mode is good again
+  for (int i = 0; i < 2; i++) {
+    w.b.clock += 7200;
+    w.run();
+  }
+  TEST_ASSERT_TRUE(w.k.longRange);
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_FALSE(w.k.longRange || w.k.choseLongRange);
+  TEST_ASSERT_EQUAL(2, (int)w.b.modes.size());
+  w.b.sendsEach = 4;  // struggling again, then the hub no longer lets it choose: back to the usual mode
+  for (int i = 0; i < 3; i++) {
+    w.b.clock += 7200;
+    w.run();
+  }
+  TEST_ASSERT_TRUE(w.k.longRange);
+  w.b.answer.longRangeAllowed = false;
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_FALSE(w.k.longRange);
 }
 
 static void asked_for_proof_the_node_reports_again() {
@@ -756,6 +801,7 @@ int main() {
   RUN_TEST(asked_to_blink_the_node_blinks_once);
   RUN_TEST(held_alerts_are_kept_in_flash_only_when_held);
   RUN_TEST(long_range_follows_the_hub);
+  RUN_TEST(the_node_chooses_long_range_while_the_usual_mode_struggles);
   RUN_TEST(the_sends_an_alert_took_reach_a_hub_that_reads_them);
   RUN_TEST(an_unconfirmed_alert_waits_with_its_time_and_backs_off);
   RUN_TEST(ages_follow_the_clocks_rate);

@@ -163,7 +163,9 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
   also shows the fingerprint while pairing. Its screen uses GPIO 5 and 6, so keep the sensor off those.
 - **Long Range.** A node too far for the usual mode, such as at a gate or a shed, can be set to ESP-NOW's Long Range
   mode under its Node settings on the hub's Sensors page: from its next report it sends, and is answered, at 250 kbit/s,
-  which reaches further, and falls back to the usual mode for a message the hub does not answer. **Place it**, on the
+  which reaches further, and falls back to the usual mode for a message the hub does not answer. Set to **By itself,
+  when needed**, it tries Long Range for any message the usual mode does not get through, moves to it after 3 sends in
+  a row that needed resending, and back after 3 regular reports that the usual mode got through at once. **Place it**, on the
   node's page on the hub, in each mode shows what it gains where the node will be.
 - **Range station.** To find how far a node could reach from a hub with an external antenna, flash the `range_station`
   build to an ESP32-CAM (GPIO 0 to GND, reset, `pio run -e range_station -t upload`, then remove the link and reset),

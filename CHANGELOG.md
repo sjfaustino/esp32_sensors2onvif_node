@@ -16,6 +16,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
   confirms at once costs no write. Should the power go before the hub has them, the next start counts them as lost,
   in flash, and the node's info tells the hub, whose page then says so and sends **node lost alerts**. A crash or a
   brownout keeps the memory that holds them, and they are sent as usual.
+- Let by the hub (confirmation flag 128), the node tries Long Range for any message the usual mode does not get
+  through, moves to it after 3 sends in a row that needed resending, and back after 3 regular reports that the usual
+  mode got through at once, tried first: a struggling mode is where alerts go missing.
 - **Long Range**, set for the node on the hub: the node then sends in ESP-NOW's Long Range mode, which reaches further
   at 250 kbit/s, kept in flash, and falls back to the usual mode for a message the hub does not answer. It always hears
   the hub in either mode. The extras in the info (sends, lost) and the Long Range flag go only to a hub from after

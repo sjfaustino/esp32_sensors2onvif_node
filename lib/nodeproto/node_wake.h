@@ -8,6 +8,7 @@
 const int NW_MAX_INPUTS = 4;
 const int NW_QUEUE = 8;              // alerts kept while the hub cannot be reached; when full, the newest stands for later ones
 const int64_t NW_PLACE_MAX_S = 600;  // placed, it reports every 2 s at most this long, even if the hub never says stop
+const uint8_t NW_MODE_SENDS = 3;     // sends in a row that decide a move to Long Range and back, when the hub lets it choose
 
 // From config.h.
 struct NwConfig {
@@ -64,7 +65,12 @@ struct NwKept {
   uint8_t lastSends;      // and of the last alert confirmed
   uint16_t pendingSaved;  // how many alerts flash says it holds unconfirmed, so a start without this memory knows they were lost
   uint16_t lost;          // alerts it held when it lost power, since it was set up, from flash
-  bool longRange;         // it sends in ESP-NOW's Long Range mode, as the hub asked, kept in flash too
+  bool longRange;         // it sends in ESP-NOW's Long Range mode, as the hub asked or it chose, kept in flash too
+  bool longRangeAllowed;  // the hub hears it, and lets the node choose it while the usual mode struggles
+  bool choseLongRange;    // so it did
+  uint8_t struggles;      // sends in a row the usual mode did not get through at its first try
+  uint8_t goodUsual;      // and, in Long Range by its own choice, those it did, trying the usual mode first
+  bool tryUsual;          // this report tries the usual mode first, to see whether it is good again
 };
 
 // What a wake needs from the board.
@@ -85,12 +91,13 @@ class NwBoard {
   // Keeps in flash how many alerts it holds unconfirmed. Only when that changes and a wake ends with some, or with none
   // after some, so an alert confirmed at once costs no write.
   virtual void savePending(uint16_t count) {}
-  virtual void setLongRange(bool on) {}         // from now on it sends in Long Range, or the usual mode; kept in flash
-  virtual void blinkToBeFound() {}              // the LED, for some seconds, so someone can tell which node this is
-  virtual void showSignal(bool confirmed) = 0;  // the walk test's LED, by the signal of the last confirmation
-  virtual bool underTest() = 0;                 // running an update that has not reached the hub yet
-  virtual void keepFirmware() = 0;              // it has: keep it
-  virtual void undoFirmware() = 0;              // it cannot: go back to the one before; does not return on the board
+  virtual void setLongRange(bool on) {}               // from now on it sends in Long Range, or the usual mode; kept in flash
+  virtual bool lastSentLongRange() { return false; }  // the last send() was confirmed in Long Range
+  virtual void blinkToBeFound() {}                    // the LED, for some seconds, so someone can tell which node this is
+  virtual void showSignal(bool confirmed) = 0;        // the walk test's LED, by the signal of the last confirmation
+  virtual bool underTest() = 0;                       // running an update that has not reached the hub yet
+  virtual void keepFirmware() = 0;                    // it has: keep it
+  virtual void undoFirmware() = 0;                    // it cannot: go back to the one before; does not return on the board
   // Fetches the update the hub has ready and restarts into it. Returns when it did not, having noted why in kept.
   virtual void updateFirmware(NwKept& kept) = 0;
   // Asks the hub for the hardware settings it has for the node, and keeps them if they are newer and can work on this

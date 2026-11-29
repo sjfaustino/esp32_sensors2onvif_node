@@ -96,10 +96,13 @@ class Board : public NwBoard {
     sends_ = 0;
     for (int round = 0; round < 2; round++) {
       setChannel(pairing().channel);
-      // In Long Range first, when the hub asked for it, then in the usual mode, which the hub always hears as well: a hub
-      // that has not yet allowed Long Range, as just after it started, still gets the alert.
-      for (int mode = kept.longRange ? 0 : 1; mode < 2; mode++) {
-        rpSendMode(pairing().hubMac, mode == 0);
+      // In Long Range first, when it uses it, then in the usual mode, which the hub always hears as well: a hub that has
+      // not yet allowed Long Range, as just after it started, still gets the alert. The other way round when it may use
+      // it, or is seeing whether the usual mode is good again.
+      bool lrFirst = kept.longRange && !kept.tryUsual, both = kept.longRange || kept.longRangeAllowed;
+      for (int m = 0; m < (both ? 2 : 1); m++) {
+        sentLr_ = (m == 0) == lrFirst;
+        rpSendMode(pairing().hubMac, sentLr_);
         for (int i = 0; i < SEND_TRIES; i++) {
           clearHeard();
           esp_now_send(pairing().hubMac, message, len);
@@ -119,6 +122,7 @@ class Board : public NwBoard {
   }
 
   int lastSends() override { return sends_; }
+  bool lastSentLongRange() override { return sentLr_; }
 
   void savePending(uint16_t count) override {
     Preferences p;
@@ -186,6 +190,7 @@ class Board : public NwBoard {
 
   bool underTest() override { return ::underTest(); }
   int sends_ = 1;
+  bool sentLr_ = false;
   void keepFirmware() override { ::keepFirmware(); }
   void undoFirmware() override { ::undoFirmware(); }
   void updateFirmware(NwKept& k) override { ::updateFirmware(k); }

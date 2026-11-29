@@ -42,9 +42,12 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
   k.placing = h.place;
   if (h.find) k.findAsked = true;
   k.hubReadsSends = h.readsExtras;
-  if (h.longRange != k.longRange) {
-    k.longRange = h.longRange;
-    b.setLongRange(h.longRange);
+  k.longRangeAllowed = h.longRangeAllowed;
+  if (!h.longRangeAllowed) k.choseLongRange = false;
+  bool want = h.longRange || k.choseLongRange;
+  if (want != k.longRange) {
+    k.longRange = want;
+    b.setLongRange(want);
     k.infoDue = true;  // so the hub answers it in that mode
   }
   k.updateReady = h.update;
@@ -56,6 +59,29 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
     k.refused = 0;
     k.testTries = 0;
   }
+}
+
+// While the hub lets it choose Long Range (flag 128): NW_MODE_SENDS sends in a row that the usual mode did not get through
+// at its first try move it to Long Range; as many that did, when its regular report tries the usual mode first, move
+// it back. A struggling mode is where alerts go missing, so it does not wait for a person to notice.
+static void noteMode(NwKept& k, NwBoard& b, bool sent) {
+  if (!k.longRangeAllowed) return;
+  bool clean = sent && !b.lastSentLongRange() && b.lastSends() == 1;
+  if (!k.longRange) {
+    k.struggles = clean ? 0 : (uint8_t)(k.struggles + 1);
+    if (k.struggles < NW_MODE_SENDS) return;
+    k.choseLongRange = true;
+  } else if (k.choseLongRange && k.tryUsual) {
+    k.goodUsual = clean ? (uint8_t)(k.goodUsual + 1) : 0;
+    if (k.goodUsual < NW_MODE_SENDS) return;
+    k.choseLongRange = false;
+  } else {
+    return;
+  }
+  k.struggles = k.goodUsual = 0;
+  k.longRange = k.choseLongRange;
+  b.setLongRange(k.longRange);
+  k.infoDue = true;
 }
 
 static S2oInfo infoOf(const NwKept& k, const NwConfig& c) {
@@ -102,7 +128,9 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     r.battery = battery;
     r.fresh = k.fresh;
     S2oForNode h;
-    if (!b.send(r, h)) return false;
+    bool sent = b.send(r, h);
+    noteMode(k, b, sent);
+    if (!sent) return false;
     heardFromHub(k, b, h);
     prove[input] = h.prove;
     return true;
@@ -153,6 +181,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   bool placing = k.placing && now - k.placingSince < NW_PLACE_MAX_S;
   bool due = !k.regularSent || now - k.lastRegularAt >= k.clock.nodeSeconds(nwReportEveryS(k, c)) || stopping;
   bool regular = due || placing;
+  k.tryUsual = due && k.choseLongRange;  // its regular report sees whether the usual mode is good again
   for (int i = 0; ok && i < c.inputCount; i++) {
     bool repeat = on[i] && !sentAlert[i], cleared = !on[i] && k.reportedOn[i];
     if (!repeat && !cleared && !regular) continue;
@@ -173,6 +202,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     r.counter = ++k.counter;
     ok = send(r, i);
   }
+  k.tryUsual = false;
   if (ok && regular) {
     k.lastRegularAt = now;
     k.regularSent = true;
