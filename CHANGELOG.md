@@ -5,6 +5,11 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
+It speaks to the hub's 0.6.0 or later, as 0.5.0 does. What is new here needs the hub's 0.10.0: **Place it**, **Find
+this node**, a test alert from the node, the second sensor, Long Range, lost alerts and the resends in its info.
+
 - Alerts the node holds unconfirmed are kept in flash themselves, not only how many: after a power cut it sends them
   still, as past events whose time went with its clock, so a power cut makes an alert late rather than lost. Only when a
   wake ends with some, as before, so an alert confirmed at once costs no write.
