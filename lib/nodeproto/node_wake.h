@@ -122,4 +122,7 @@ bool nwStillFlat(NwKept& k, const NwConfig& c, int batteryMv, NwSleep& sleep);
 NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int batteryMv);
 
 uint8_t nwBatteryPercent(const NwConfig& c, int mv);
+// Whether a message from the hub confirms this report, sealed or signed, in either length: the longer one carries a
+// second byte of flags, to a node that takes it. out gets what came with it.
+bool nwConfirms(S2oKey key, const uint8_t ownMac[6], const uint8_t* data, int len, const S2oReport& r, S2oForNode& out);
 uint32_t nwReportEveryS(const NwKept& k, const NwConfig& c);  // on the hub's clock

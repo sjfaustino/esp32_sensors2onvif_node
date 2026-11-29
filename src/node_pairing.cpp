@@ -7,6 +7,7 @@
 #include <esp_random.h>
 #include "config.h"
 #include "node_io.h"
+#include "node_wake.h"
 
 static const uint32_t ANSWER_WAIT_MS = 150;  // for the hub's answer to a hello, on each channel
 
@@ -125,9 +126,5 @@ bool pairWithHub() {
 
 bool confirms(const Heard& h, const S2oReport& r, S2oForNode& out) {
   if (memcmp(h.from, kept.hubMac, 6) != 0) return false;
-  uint8_t body[S2O_CONFIRMATION_BODY];
-  int n = s2oOpen(nodeKey(), ownMac(), h.data, h.len, true, body, sizeof(body));
-  if (n > 0) return s2oReadConfirmation(body, n, r, out);
-  return h.len == S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) &&
-         s2oReadConfirmation(h.data, S2O_CONFIRMATION_BODY, r, out);
+  return nwConfirms(nodeKey(), ownMac(), h.data, h.len, r, out);
 }

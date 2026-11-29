@@ -83,6 +83,38 @@ static void answers() {
   TEST_ASSERT_FALSE(s2oReadAnswer(a, (int)len - 1, state, channel, hubPublic));
 }
 
+// What the board reads as the hub's confirmation: sealed or signed, as the hub sends it, in either length. The longer,
+// with a second byte of flags, once did not fit the node's room for it, so a node that took more refused every one.
+static void the_node_takes_each_form_of_confirmation() {
+  const uint8_t key[S2O_NODE_KEY_LEN] = {7, 7, 7}, mac[6] = {2, 0, 0, 0, 0, 0x42};
+  S2oKey k = {key, S2O_NODE_KEY_LEN};
+  S2oReport r;
+  r.input = 1;
+  r.active = true;
+  r.counter = 99;
+  for (int more = 0; more < 2; more++) {
+    S2oForNode e, got;
+    e.fresh = 1234;
+    e.more = more == 1;
+    e.testAlert = more == 1;
+    uint8_t body[S2O_CONFIRMATION_BODY_MAX + S2O_SIG_LEN], sealed[S2O_SEALED_EXTRA + S2O_CONFIRMATION_LEN_MAX];
+    int n = s2oConfirmationBody(r, e, body);
+    int signedLen = s2oAddSignature(k, mac, body, n);
+    TEST_ASSERT_TRUE(nwConfirms(k, mac, body, signedLen, r, got));
+    TEST_ASSERT_TRUE(got.fresh == 1234 && got.testAlert == (more == 1));
+    n = s2oConfirmationBody(r, e, body);
+    int sealedLen = s2oSeal(k, mac, 5, body, n, true, sealed);
+    got = S2oForNode();
+    TEST_ASSERT_TRUE(nwConfirms(k, mac, sealed, sealedLen, r, got));
+    TEST_ASSERT_TRUE(got.fresh == 1234 && got.testAlert == (more == 1));
+    S2oReport other = r;
+    other.counter = 100;
+    TEST_ASSERT_FALSE(nwConfirms(k, mac, sealed, sealedLen, other, got));  // not of this report
+    sealed[sealedLen - 1] ^= 1;
+    TEST_ASSERT_FALSE(nwConfirms(k, mac, sealed, sealedLen, r, got));  // not genuine
+  }
+}
+
 static void report_and_confirmation_with_what_the_hub_sends() {
   uint8_t key[S2O_NODE_KEY_LEN];
   bytes("88f21f0c93e2f07a7bf6d9d98db1c593e73ae3f7", key);
@@ -823,6 +855,7 @@ int main() {
   RUN_TEST(hello);
   RUN_TEST(answers);
   RUN_TEST(report_and_confirmation_with_what_the_hub_sends);
+  RUN_TEST(the_node_takes_each_form_of_confirmation);
   RUN_TEST(info);
   RUN_TEST(sealed_messages);
   RUN_TEST(firmware_parts);

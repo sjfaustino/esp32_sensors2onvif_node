@@ -1,6 +1,14 @@
 #include "node_wake.h"
 #include <string.h>
 
+bool nwConfirms(S2oKey key, const uint8_t ownMac[6], const uint8_t* data, int len, const S2oReport& r, S2oForNode& out) {
+  uint8_t body[S2O_CONFIRMATION_BODY_MAX];
+  int n = s2oOpen(key, ownMac, data, len, true, body, sizeof(body));
+  if (n > 0) return s2oReadConfirmation(body, n, r, out);
+  return (len == S2O_CONFIRMATION_LEN || len == S2O_CONFIRMATION_LEN_MAX) && s2oSignatureOk(key, ownMac, data, len) &&
+         s2oReadConfirmation(data, len - S2O_SIG_LEN, r, out);
+}
+
 uint8_t nwBatteryPercent(const NwConfig& c, int mv) {
   if (mv < 0) return S2O_BATTERY_UNKNOWN;
   if (mv <= c.emptyMv) return 0;

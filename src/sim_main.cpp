@@ -115,14 +115,14 @@ int main() {
       r.input = (uint8_t)x;
       r.active = y != 0;
       r.counter = z;
-      uint8_t d[64], body[S2O_CONFIRMATION_BODY];
+      uint8_t d[64], body[S2O_CONFIRMATION_BODY_MAX];
       size_t n;
       S2oForNode h;
       bool ok = parseHex(a, d, sizeof(d), n);
       int opened = ok ? s2oOpen(nodeKey, mac, d, (int)n, true, body, sizeof(body)) : 0;
       ok = ok && (opened > 0 ? s2oReadConfirmation(body, opened, r, h)
-                             : n == (size_t)S2O_CONFIRMATION_LEN && s2oSignatureOk(nodeKey, mac, d, (int)n) &&
-                                   s2oReadConfirmation(d, S2O_CONFIRMATION_BODY, r, h));
+                             : (n == (size_t)S2O_CONFIRMATION_LEN || n == (size_t)S2O_CONFIRMATION_LEN_MAX) &&
+                                   s2oSignatureOk(nodeKey, mac, d, (int)n) && s2oReadConfirmation(d, (int)n - S2O_SIG_LEN, r, h));
       if (ok)
         printf("ok %u %u %u %u %u %u %u %u\n", (unsigned)h.hubTime, (unsigned)h.everyS, (unsigned)h.repeatS, (unsigned)h.walkUntil,
                h.update ? 1u : 0u, h.prove ? 1u : 0u, (unsigned)h.fresh, h.hardware ? 1u : 0u);
@@ -137,8 +137,8 @@ int main() {
       size_t n;
       S2oHardware offered;
       const char* why = nullptr;
-      if (!parseHex(a, d, sizeof(d), n) || n != (size_t)S2O_HARDWARE_LEN || !s2oSignatureOk(nodeKey, mac, d, (int)n) ||
-          !s2oReadHardware(d, S2O_HARDWARE_BODY, offered))
+      if (!parseHex(a, d, sizeof(d), n) || (n != (size_t)S2O_HARDWARE_LEN && n != (size_t)S2O_HARDWARE_LEN_MORE) ||
+          !s2oSignatureOk(nodeKey, mac, d, (int)n) || !s2oReadHardware(d, (int)n - S2O_SIG_LEN, offered))
         printf("bad\n");
       else if (!npTakeHardware(hw, offered, S2O_CHIP_ESP32C6, 1ULL << 8 | 1ULL << 9, &why))  // a C6 DevKit's LED and BOOT button
         printf("refused %s\n", why);
