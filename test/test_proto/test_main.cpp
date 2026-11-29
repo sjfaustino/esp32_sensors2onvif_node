@@ -367,12 +367,16 @@ static void a_node_being_placed_reports_every_few_seconds() {
   TEST_ASSERT_EQUAL(2000, (int)w.run().ms);
 }
 
-// Asked to blink, it does so once, after what it had to send.
+// Asked to blink, it does so once, after its reports, and its info then tells the hub it did.
 static void asked_to_blink_the_node_blinks_once() {
   Wake w;
-  w.b.answer.find = true;
   w.run(true);
+  w.b.answer.find = true;
+  w.b.clock += 7200;
+  int infos = w.b.infos;
+  w.run();
   TEST_ASSERT_EQUAL(1, w.b.blinks);
+  TEST_ASSERT_EQUAL(infos + 1, w.b.infos);
   w.b.answer.find = false;
   w.b.clock += 7200;
   w.run();

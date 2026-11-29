@@ -176,15 +176,16 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     b.showSignal(ok);
   else if (placing && !shown)
     b.showSignal(ok);
-  if (ok && (due || firstStart || k.infoDue)) {
-    b.sendInfo(infoOf(k, c));
-    k.infoDue = false;
-  }
-  // Asked to blink: once, after what it had to send. Its next report carries the number from that confirmation, which
-  // tells the hub it was done.
+  // Asked to blink: once, after its reports. The info after it carries the number from that confirmation, which tells
+  // the hub it was done, rather than its next report, up to its report time later.
   if (k.findAsked) {
     k.findAsked = false;
     b.blinkToBeFound();
+    k.infoDue = true;
+  }
+  if (ok && (due || firstStart || k.infoDue)) {
+    b.sendInfo(infoOf(k, c));
+    k.infoDue = false;
   }
 
   // Hardware settings made on the hub: the node takes them by restarting into them, with nothing left to report. A few
