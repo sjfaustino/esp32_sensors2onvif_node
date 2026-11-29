@@ -313,6 +313,10 @@ void setup() {
     esp_restart();
   }
   if (kept.saving || kept.stopped) Serial.println(kept.stopped ? "The battery is nearly flat." : "Saving the battery.");
+  // An input that came on after the wake read it, and is still on, would be left out of what wakes the chip, as one
+  // already on is: the node would sleep to its timer, up to its report time, with an alert unsent. It wakes again at once.
+  for (int i = 0; sleep.wakeOnInputs && i < INPUT_COUNT; i++)
+    if (inputOn(INPUTS[i]) && !kept.wasOn[i]) sleep.ms = 1;
   Serial.printf("Sleeping %u ms after %u ms awake.\n", (unsigned)sleep.ms, (unsigned)millis());
   sleepMs(sleep.ms, sleep.wakeOnInputs);
 }
