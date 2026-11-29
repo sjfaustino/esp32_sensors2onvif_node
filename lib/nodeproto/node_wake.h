@@ -71,6 +71,8 @@ struct NwKept {
   uint8_t struggles;      // sends in a row the usual mode did not get through at its first try
   uint8_t goodUsual;      // and, in Long Range by its own choice, those it did, trying the usual mode first
   bool tryUsual;          // this report tries the usual mode first, to see whether it is good again
+  bool testAsked;         // the hub asked for a test alert from the node itself
+  uint32_t heldNewest;    // the newest held alert's number as flash keeps them, so a change of which ones is kept too
 };
 
 // What a wake needs from the board.
@@ -88,9 +90,9 @@ class NwBoard {
   virtual bool send(const S2oReport& r, S2oForNode& out) = 0;
   virtual void sendInfo(const S2oInfo& info) = 0;
   virtual int lastSends() { return 1; }  // how many times the last send() sent its report
-  // Keeps in flash how many alerts it holds unconfirmed. Only when that changes and a wake ends with some, or with none
-  // after some, so an alert confirmed at once costs no write.
-  virtual void savePending(uint16_t count) {}
+  // Keeps in flash the alerts it holds unconfirmed, so a power cut does not lose them. Only when they change and a wake
+  // ends with some, or with none after some, so an alert confirmed at once costs no write.
+  virtual void saveHeld(const NpQueue<NW_QUEUE>& held) {}
   virtual void setLongRange(bool on) {}               // from now on it sends in Long Range, or the usual mode; kept in flash
   virtual bool lastSentLongRange() { return false; }  // the last send() was confirmed in Long Range
   virtual void blinkToBeFound() {}                    // the LED, for some seconds, so someone can tell which node this is

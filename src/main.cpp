@@ -124,10 +124,19 @@ class Board : public NwBoard {
   int lastSends() override { return sends_; }
   bool lastSentLongRange() override { return sentLr_; }
 
-  void savePending(uint16_t count) override {
+  // As held: the count, then each alert's input and number, in order. Their times stay behind: a power cut loses the
+  // clock they were timed by.
+  void saveHeld(const NpQueue<NW_QUEUE>& held) override {
+    uint8_t d[1 + NW_QUEUE * 5];
+    int n = 0;
+    d[n++] = (uint8_t)held.count;
+    for (int i = 0; i < held.count; i++) {
+      d[n++] = held.items[i].input;
+      for (int b = 0; b < 4; b++) d[n++] = (uint8_t)(held.items[i].counter >> (8 * b));
+    }
     Preferences p;
     p.begin("node", false);
-    p.putUShort("pending", count);
+    p.putBytes("held", d, (size_t)n);
     p.end();
   }
 
@@ -207,8 +216,8 @@ class Board : public NwBoard {
       static Heard h;  // too big for the stack; the loop alone uses it
       while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h)) {
         S2oHardware offered;
-        if (memcmp(h.from, pairing().hubMac, 6) != 0 || h.len != S2O_HARDWARE_LEN || !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) ||
-            !s2oReadHardware(h.data, S2O_HARDWARE_BODY, offered))
+        if (memcmp(h.from, pairing().hubMac, 6) != 0 || (h.len != S2O_HARDWARE_LEN && h.len != S2O_HARDWARE_LEN_MORE) ||
+            !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) || !s2oReadHardware(h.data, h.len - S2O_SIG_LEN, offered))
           continue;
         const char* why = nullptr;
         if (!npTakeHardware(hardware(), offered, CONFIG_IDF_FIRMWARE_CHIP_ID, boardPins(), &why)) {
@@ -265,7 +274,9 @@ void setup() {
     blink(40, 0, 5, 80, 80);  // five fast red
   }
   // Some sensors' outputs mean nothing for a while after power-up; on later wakes the sensor has stayed powered.
-  uint16_t warmup = npSensorProfile(hardware().sensor).warmupS;
+  uint16_t warmup = npSensorProfile(hardware().sensor).warmupS;  // the longer of its sensors'
+  if (hardware().sensor2 != S2O_SENSOR_NONE && npSensorProfile(hardware().sensor2).warmupS > warmup)
+    warmup = npSensorProfile(hardware().sensor2).warmupS;
   if (warmup && firstStart && kept.restart == S2O_RESTART_POWER) {
     Serial.printf("Waiting %u s for the sensor to settle.\n", (unsigned)warmup);
     while (!npSettled(millis(), warmup, tamperOpened())) delay(50);

@@ -9,7 +9,8 @@
 struct NpWaiting {
   uint8_t input;
   uint32_t counter;
-  time_t at;  // when it happened, on the node's own clock
+  time_t at;      // when it happened, on the node's own clock
+  bool timeLost;  // kept in flash through a power cut, which lost the clock it was timed by: its age is unknown
 };
 
 // Oldest first. When full, the newest stands for any later ones: the hub still gets an alert, at the newest's time.
@@ -19,7 +20,12 @@ struct NpQueue {
   int count;  // no initialiser, so it can live in memory kept through deep sleep, which starts at zero
   void add(uint8_t input, uint32_t counter, time_t at) {
     if (count >= N) count = N - 1;
-    items[count++] = {input, counter, at};
+    items[count++] = {input, counter, at, false};
+  }
+  // One kept in flash through a power cut: its time went with the clock, so the hub has it as a past event, time unknown.
+  void addTimeLost(uint8_t input, uint32_t counter) {
+    if (count >= N) return;
+    items[count++] = {input, counter, 0, true};
   }
   void dropOldest() {
     for (int i = 1; i < count; i++) items[i - 1] = items[i];

@@ -22,6 +22,7 @@ void ioBegin() {
   INPUTS[0] = {hw.sensorPin, npSensorProfile(hw.sensor).activeHigh, NP_SENSOR_INPUT};
   INPUT_COUNT = 1;
   if (hw.tamperPin != S2O_PIN_NONE) INPUTS[INPUT_COUNT++] = {hw.tamperPin, true, NP_TAMPER_INPUT};
+  if (hw.sensor2 != S2O_SENSOR_NONE) INPUTS[INPUT_COUNT++] = {hw.sensor2Pin, npSensorProfile(hw.sensor2).activeHigh, NP_SENSOR2_INPUT};
   for (int i = 0; i < INPUT_COUNT; i++) {
 #if !SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
     gpio_hold_dis((gpio_num_t)INPUTS[i].pin);  // held through the sleep before; free again

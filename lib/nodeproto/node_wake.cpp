@@ -42,6 +42,7 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
   k.placing = h.place;
   if (h.find) k.findAsked = true;
   k.hubReadsSends = h.readsExtras;
+  if (h.testAlert) k.testAsked = true;
   k.longRangeAllowed = h.longRangeAllowed;
   if (!h.longRangeAllowed) k.choseLongRange = false;
   bool want = h.longRange || k.choseLongRange;
@@ -149,7 +150,7 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     r.input = k.waiting.items[0].input;
     r.active = true;
     r.counter = k.waiting.items[0].counter;
-    r.age = k.clock.real(now - k.waiting.items[0].at);
+    r.age = k.waiting.items[0].timeLost ? S2O_AGE_UNKNOWN : k.clock.real(now - k.waiting.items[0].at);
     int i = inputIndex(r.input);
     ok = send(r, i);
     int sends = k.alertSends + b.lastSends();
@@ -203,6 +204,21 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     ok = send(r, i);
   }
   k.tryUsual = false;
+  // A test alert, asked for on the hub's page: an alert from the sensor's input as a real one goes, which the hub takes as
+  // the test by the number it sent with the ask, then the input as it is. The whole way, from where the node is mounted.
+  if (ok && k.testAsked) {
+    k.testAsked = false;
+    S2oReport r;
+    r.input = c.inputNumber[0];
+    r.active = true;
+    r.counter = ++k.counter;
+    ok = send(r, 0);
+    S2oReport after;
+    after.input = c.inputNumber[0];
+    after.active = on[0];
+    after.counter = ++k.counter;
+    if (ok) ok = send(after, 0);
+  }
   if (ok && regular) {
     k.lastRegularAt = now;
     k.regularSent = true;
@@ -221,10 +237,13 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;
   }
-  // What it still holds, kept in flash: should the power go before the hub has them, the next start counts them lost.
-  if (k.waiting.count != k.pendingSaved) {
-    b.savePending((uint16_t)k.waiting.count);
+  // What it still holds, kept in flash: should the power go before the hub has them, the next start sends them still,
+  // as past events whose time went with the clock.
+  uint32_t newest = k.waiting.count ? k.waiting.items[k.waiting.count - 1].counter : 0;
+  if (k.waiting.count != k.pendingSaved || newest != k.heldNewest) {
+    b.saveHeld(k.waiting);
     k.pendingSaved = (uint16_t)k.waiting.count;
+    k.heldNewest = newest;
   }
 
   // Hardware settings made on the hub: the node takes them by restarting into them, with nothing left to report. A few

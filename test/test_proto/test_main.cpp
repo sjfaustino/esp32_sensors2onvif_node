@@ -265,6 +265,7 @@ struct FakeBoard : NwBoard {
   bool hubThere = true;
   S2oForNode answer;            // what the hub sends with each confirmation; fresh goes up by one each time
   bool proveOnce = false;       // the next confirmation asks for proof
+  bool testOnce = false;        // the next confirmation of a report that is not an alert asks for a test alert
   std::vector<S2oReport> sent;  // every report the hub confirmed
   int tries = 0, infos = 0, signals = 0, updates = 0, kept = 0, undone = 0;
   bool testing = false;
@@ -285,6 +286,8 @@ struct FakeBoard : NwBoard {
     out = answer;
     out.prove = proveOnce;
     proveOnce = false;
+    out.testAlert = testOnce && !r.active;  // as the hub asks: once, with the confirmation of a report that is not an alert
+    if (out.testAlert) testOnce = false;
     return true;
   }
   void sendInfo(const S2oInfo& i) override {
@@ -295,8 +298,8 @@ struct FakeBoard : NwBoard {
   int sendsEach = 1, blinks = 0;  // how many times each send() sends, as the radio needed; times asked to blink
   int lastSends() override { return sendsEach; }
   void blinkToBeFound() override { blinks++; }
-  std::vector<int> pendingSaves;  // each count kept in flash
-  void savePending(uint16_t n) override { pendingSaves.push_back(n); }
+  std::vector<int> pendingSaves;  // how many it held, each time it kept them in flash
+  void saveHeld(const NpQueue<NW_QUEUE>& held) override { pendingSaves.push_back(held.count); }
   std::vector<bool> modes;  // each change of mode the hub asked for
   void setLongRange(bool on) override { modes.push_back(on); }
   bool sentLr = false;  // the next sends are confirmed in Long Range
@@ -512,6 +515,40 @@ static void the_node_chooses_long_range_while_the_usual_mode_struggles() {
   w.b.clock += 7200;
   w.run();
   TEST_ASSERT_FALSE(w.k.longRange);
+}
+
+// Asked by the hub, it sends a test alert of its own after its reports: an alert from its sensor's input, then the
+// input as it is, and only once.
+static void asked_for_a_test_the_node_sends_an_alert_of_its_own() {
+  Wake w;
+  w.run(true);
+  w.b.answer.more = w.b.testOnce = true;
+  w.b.clock += 7200;
+  size_t before = w.b.sent.size();
+  w.run();
+  TEST_ASSERT_EQUAL(before + 3, w.b.sent.size());  // its regular report, the test, then the input as it is
+  TEST_ASSERT_FALSE(w.b.sent[before].active);
+  TEST_ASSERT_TRUE(w.b.sent[before + 1].active && w.b.sent[before + 1].input == 1 && w.b.sent[before + 1].age == 0);
+  TEST_ASSERT_FALSE(w.b.sent[before + 2].active);
+  TEST_ASSERT_FALSE(w.k.testAsked);
+  TEST_ASSERT_EQUAL(0, w.k.waiting.count);  // never held as an alert of its own
+  w.b.clock += 7200;
+  before = w.b.sent.size();
+  w.run();
+  TEST_ASSERT_EQUAL(before + 1, w.b.sent.size());
+}
+
+// Alerts kept in flash through a power cut go as before, with their numbers, but their age unknown: the clock they were
+// timed by went with the power, so the hub has them as past events.
+static void alerts_kept_through_a_power_cut_go_with_their_age_unknown() {
+  Wake w;
+  w.k.waiting.addTimeLost(1, 4242);
+  w.run(true);
+  TEST_ASSERT_TRUE(w.b.sent.size() >= 1);
+  TEST_ASSERT_EQUAL(4242, (int)w.b.sent[0].counter);
+  TEST_ASSERT_TRUE(w.b.sent[0].active);
+  TEST_ASSERT_EQUAL_UINT32(S2O_AGE_UNKNOWN, w.b.sent[0].age);
+  TEST_ASSERT_EQUAL(0, w.k.waiting.count);
 }
 
 static void asked_for_proof_the_node_reports_again() {
@@ -802,6 +839,8 @@ int main() {
   RUN_TEST(held_alerts_are_kept_in_flash_only_when_held);
   RUN_TEST(long_range_follows_the_hub);
   RUN_TEST(the_node_chooses_long_range_while_the_usual_mode_struggles);
+  RUN_TEST(asked_for_a_test_the_node_sends_an_alert_of_its_own);
+  RUN_TEST(alerts_kept_through_a_power_cut_go_with_their_age_unknown);
   RUN_TEST(the_sends_an_alert_took_reach_a_hub_that_reads_them);
   RUN_TEST(an_unconfirmed_alert_waits_with_its_time_and_backs_off);
   RUN_TEST(ages_follow_the_clocks_rate);

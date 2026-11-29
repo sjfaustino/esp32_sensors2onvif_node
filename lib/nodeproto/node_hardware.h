@@ -6,8 +6,8 @@
 #include <stdint.h>
 #include "s2o_messages.h"
 
-// The sensor is input 1 on the hub, and a tamper switch input 2, whichever pins they are on.
-const uint8_t NP_SENSOR_INPUT = 1, NP_TAMPER_INPUT = 2;
+// The sensor is input 1 on the hub, a tamper switch input 2, and a second sensor input 3, whichever pins they are on.
+const uint8_t NP_SENSOR_INPUT = 1, NP_TAMPER_INPUT = 2, NP_SENSOR2_INPUT = 3;
 
 // Which way an input is pulled, by the chip's own resistor, awake and asleep, so a pin with nothing on it never floats
 // and picks up noise. A sensor is pulled to its quiet level: down for one whose output goes high while it detects, up

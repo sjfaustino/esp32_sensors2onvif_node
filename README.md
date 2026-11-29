@@ -85,6 +85,9 @@ The parts, every board's pins, the wiring and power in full are in [docs/hardwar
   with 100 nF across the lower one: a divider draws current all the time, and two of 100 kOhm would use more than the
   sleeping chip.
 - Optionally a tamper switch, reported to the hub as a second input: see below.
+- Optionally a second sensor, such as a door contact beside a motion sensor, reported as the node's input 3 with its own
+  name, pictures and alerts. Choose it and its pin under the node's **Hardware** on the hub; on a classic ESP32 both
+  sensors' outputs must go high, as it wakes on all its pins alike.
 
 Each node's hardware, the kind of sensor and the pins of the sensor, a tamper switch and the battery, with the kind of
 battery, is set on the hub's Sensors page, under the node's **Hardware**, and kept in the node's flash: one firmware
@@ -142,6 +145,9 @@ screen shows the hub's fingerprint once paired, to compare with the hub's page.
 
 ## Installing it
 
+- **A test from where it is.** **Ask it for a test alert**, on the node's page on the hub, has the node itself send one
+  at its next report, or at once when its reset button is pressed: the NVR should record it, as it would an intruder.
+  This tests the node's radio and its way to the hub, which the hub's own **Send a test alert** cannot.
 - **Tamper switch.** Choose its pin under the node's **Hardware** on the hub. Wire a switch that is closed while the case is shut and the node is on the wall,
   from the pin to ground, and a 1 MOhm resistor from the pin to 3.3 V. Opening the case, pulling the node off the wall or
   cutting the wire is an alert on the node's input 2, which the hub makes when the pin is saved; name it "tamper" on the hub's Sensors page and leave it a perimeter sensor, so it alerts in every armed mode.

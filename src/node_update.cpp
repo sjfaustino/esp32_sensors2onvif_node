@@ -68,18 +68,28 @@ void noteStart(NwKept& k, bool restarted, bool keptLost) {
     Serial.println("The last update did not reach the hub, so it was undone.");
   }
   k.refused = p.getUInt("refused", 0);
-  // Alerts it held unconfirmed, as flash says, with the memory that held them gone: the power went before the hub had
-  // them. Counted, so the hub can say so; a crash or a brownout keeps that memory, and they are sent as usual.
-  uint16_t pending = p.getUShort("pending", 0);
+  // Alerts it held unconfirmed, as flash keeps them, with the memory that held them gone: the power went before the hub
+  // had them. They go again, as past events whose time went with the clock. A crash or a brownout keeps that memory,
+  // and they are sent as usual. Firmware before this kept only how many, and those are lost.
+  uint8_t held[1 + NW_QUEUE * 5];
+  size_t got = p.isKey("held") ? p.getBytes("held", held, sizeof(held)) : 0;
+  int count = got >= 1 && held[0] <= NW_QUEUE && got == (size_t)(1 + held[0] * 5) ? held[0] : 0;
+  uint16_t pending = p.isKey("pending") ? p.getUShort("pending", 0) : 0;
   k.lost = p.getUShort("lost", 0);
-  if (keptLost && pending) {
+  if (keptLost && count) {
+    for (int i = 0; i < count; i++)
+      k.waiting.addTimeLost(held[1 + i * 5], (uint32_t)held[2 + i * 5] | (uint32_t)held[3 + i * 5] << 8 | (uint32_t)held[4 + i * 5] << 16 |
+                                                 (uint32_t)held[5 + i * 5] << 24);
+    Serial.printf("Sending %d alerts kept through a power cut, as past events.\n", count);
+  } else if (keptLost && pending) {
     k.lost = (uint16_t)(k.lost + pending < 0xFFFF ? k.lost + pending : 0xFFFF);
     p.putUShort("lost", k.lost);
-    p.putUShort("pending", 0);
     Serial.printf("Lost %u alerts the hub had not confirmed when the power went.\n", (unsigned)pending);
-    pending = 0;
   }
-  k.pendingSaved = pending;
+  if (pending) p.remove("pending");
+  k.pendingSaved = (uint16_t)k.waiting.count;
+  k.heldNewest = k.waiting.count ? k.waiting.items[k.waiting.count - 1].counter : 0;
+  if (!keptLost && count) k.pendingSaved = (uint16_t)count;  // the memory has them, and flash says as much
   k.longRange = p.getBool("lr", false);
   p.end();
 }

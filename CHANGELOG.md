@@ -5,6 +5,14 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- Alerts the node holds unconfirmed are kept in flash themselves, not only how many: after a power cut it sends them
+  still, as past events whose time went with its clock, so a power cut makes an alert late rather than lost. Only when a
+  wake ends with some, as before, so an alert confirmed at once costs no write.
+- Asked on the hub's page (the confirmation's second byte of flags), the node sends a test alert of its own after its
+  reports, which tests its radio and its way to the hub from where it is mounted.
+- A second sensor, the node's input 3, set under its Hardware on the hub, which sends the longer settings only to a
+  node that says it takes them: its info's extras now carry the second sensor too.
+
 - **Place it**, on a node's page on the hub: the node reports every 2 seconds for 5 minutes, showing its signal on its
   LED as the page does, so it can be mounted where the hub hears it well. It stops when the hub says, or after 10
   minutes whatever the hub says. **Find this node** makes its LED blink red and green for 15 seconds at its next report.
