@@ -58,6 +58,9 @@ own. A node in daily use, with pairing over the radio, sleep and wake, and batte
    - On the **Overview**, press **Test everything** with this sensor. It checks the hub, the NVR, Notifications and Home
      Assistant.
 6. **Mount it and walk-test it.**
+   - Before fixing it, find its place: press **Place it** on its page on the hub, hold it where you mean to mount it,
+     and press its reset button. For 5 minutes it reports every 2 seconds, and the page shows its signal in large
+     type, as its LED does. Move it until the signal is good or strong.
    - Press reset after mounting the node. This starts 10 minutes of walk test.
    - Walk in from where an intruder would come. The LED blinks 3 times for a strong signal, 2 for a fair one and 1 for
      a weak one, and stays on for a second when the hub did not confirm.
@@ -181,7 +184,8 @@ On a board with an LED, the ESP32-C6 DevKit's RGB one or a C3 SuperMini's blue o
 | Two short yellow flashes every 2 s | Pairing | The hub has the node: approve it there, once the fingerprints match. |
 | Three green flashes | Pairing | Paired. |
 | Five fast red flashes | Starting, with BOOT held | It forgot the hub, and pairs again. |
-| 3, 2 or 1 flashes: green, yellow or red | After power-up or reset, and after each alert for 10 minutes (the walk test) | The hub heard it, with a strong, fair or weak signal. |
+| 3, 2 or 1 flashes: green, yellow or red | After power-up or reset, after each alert for 10 minutes (the walk test), and every 2 s while placed | The hub heard it, with a strong, fair or weak signal. |
+| Red and green in turn for 15 s | Asked from its page on the hub, at its next report | **Find this node**: this is the one. |
 | Red for a second | Likewise | The hub did not answer: out of range, the hub off, or another channel. |
 | Nothing | Otherwise | Asleep, to save the battery and not give the node away. |
 

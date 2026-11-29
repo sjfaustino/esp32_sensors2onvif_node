@@ -24,6 +24,7 @@
 
 static const int SEND_TRIES = 5;              // on one channel, before looking for the hub on the others
 static const uint32_t CONFIRM_WAIT_MS = 300;  // the hub's docs/protocol.md: wait at least this long before sending again
+static const uint32_t FIND_BLINK_MS = 15000;  // asked to be found: well within AWAKE_MAX_S, with the rest of the wake
 
 static NwConfig makeConfig() {
   NwConfig c;
@@ -91,11 +92,13 @@ class Board : public NwBoard {
     uint8_t body[S2O_REPORT_MAX], message[S2O_SEALED_EXTRA + S2O_REPORT_MAX];
     int len = s2oSeal(nodeKey(), ownMac(), ++kept.counter, body, s2oReportBody(r, body), false, message);
     addPeer(pairing().hubMac);
+    sends_ = 0;
     for (int round = 0; round < 2; round++) {
       setChannel(pairing().channel);
       for (int i = 0; i < SEND_TRIES; i++) {
         clearHeard();
         esp_now_send(pairing().hubMac, message, len);
+        sends_++;
         uint32_t start = ::millis(), left;
         static Heard h;  // too big for the stack; the loop alone uses it
         while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
@@ -107,6 +110,22 @@ class Board : public NwBoard {
       rememberChannel(channel);
     }
     return false;
+  }
+
+  int lastSends() override { return sends_; }
+
+  // Red and green in turn, and on a board with a screen a word too, so the one asked for stands out from the others.
+  void blinkToBeFound() override {
+    Serial.println("Asked by the hub to blink, so someone can find this node.");
+    show("Here", "sensors2onvif node");
+    for (uint32_t start = ::millis(); ::millis() - start < FIND_BLINK_MS;) {
+      led(40, 0);
+      delay(250);
+      led(0, 40);
+      delay(250);
+    }
+    led(0, 0);
+    show("", "");
   }
 
   void sendInfo(const S2oInfo& base) override {
@@ -145,6 +164,7 @@ class Board : public NwBoard {
   }
 
   bool underTest() override { return ::underTest(); }
+  int sends_ = 1;
   void keepFirmware() override { ::keepFirmware(); }
   void undoFirmware() override { ::undoFirmware(); }
   void updateFirmware(NwKept& k) override { ::updateFirmware(k); }

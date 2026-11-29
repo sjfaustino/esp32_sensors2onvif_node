@@ -287,7 +287,14 @@ struct FakeBoard : NwBoard {
     proveOnce = false;
     return true;
   }
-  void sendInfo(const S2oInfo&) override { infos++; }
+  void sendInfo(const S2oInfo& i) override {
+    infos++;
+    lastInfo = i;
+  }
+  S2oInfo lastInfo;
+  int sendsEach = 1, blinks = 0;  // how many times each send() sends, as the radio needed; times asked to blink
+  int lastSends() override { return sendsEach; }
+  void blinkToBeFound() override { blinks++; }
   void showSignal(bool) override { signals++; }
   bool underTest() override { return testing; }
   void keepFirmware() override {
@@ -324,6 +331,81 @@ static void an_alert_goes_out_at_once_and_echoes_the_hubs_number() {
   TEST_ASSERT_EQUAL(1, w.b.infos);
   TEST_ASSERT_EQUAL(180, w.k.responseMs);
   TEST_ASSERT_EQUAL(5000, (int)s.ms);  // the input stays on, so a timer repeats the report
+}
+
+// Placed, it reports each wake and shows the signal, every 2 s, while the hub says so; and never for more than
+// NW_PLACE_MAX_S, should the hub never say stop. Its info goes only when due, not with each of those reports.
+static void a_node_being_placed_reports_every_few_seconds() {
+  Wake w;
+  w.run(true);
+  int infos = w.b.infos;
+  w.b.answer.place = true;
+  w.b.clock += 7200;  // its next regular report
+  NwSleep s = w.run();
+  TEST_ASSERT_EQUAL(2000, (int)s.ms);
+  for (int i = 0; i < 5; i++) {
+    size_t before = w.b.sent.size();
+    int signals = w.b.signals;
+    w.b.clock += 2;
+    s = w.run();
+    TEST_ASSERT_EQUAL(before + 1, w.b.sent.size());  // a report each wake, with nothing new to say
+    TEST_ASSERT_EQUAL(signals + 1, w.b.signals);     // and its light shows the signal
+    TEST_ASSERT_EQUAL(2000, (int)s.ms);
+  }
+  TEST_ASSERT_EQUAL(infos + 1, w.b.infos);  // only with the regular report
+  w.b.clock += NW_PLACE_MAX_S;  // the hub never said stop: the node does
+  size_t before = w.b.sent.size();
+  s = w.run();
+  TEST_ASSERT_EQUAL(before, w.b.sent.size());
+  TEST_ASSERT_TRUE(s.ms > 2000);
+  w.b.answer.place = false;  // and once the hub says stop, it is placed again only when asked again
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_FALSE(w.k.placing);
+  w.b.answer.place = true;
+  w.b.clock += 7200;
+  TEST_ASSERT_EQUAL(2000, (int)w.run().ms);
+}
+
+// Asked to blink, it does so once, after what it had to send.
+static void asked_to_blink_the_node_blinks_once() {
+  Wake w;
+  w.b.answer.find = true;
+  w.run(true);
+  TEST_ASSERT_EQUAL(1, w.b.blinks);
+  w.b.answer.find = false;
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_EQUAL(1, w.b.blinks);
+}
+
+// How many sends an alert took, through every wake it took, goes in the info after it: only to a hub that reads it.
+static void the_sends_an_alert_took_reach_a_hub_that_reads_them() {
+  Wake w;
+  w.run(true);
+  w.b.hubThere = false;
+  w.b.sendsEach = 10;  // both rounds, unconfirmed
+  w.b.clock += 10;
+  w.b.inputs[0] = true;
+  w.run();
+  w.b.hubThere = true;
+  w.b.sendsEach = 2;
+  w.b.clock += 30;
+  int infos = w.b.infos;
+  w.run();
+  TEST_ASSERT_EQUAL(infos + 1, w.b.infos);  // at once after the alert, not at the next regular report
+  TEST_ASSERT_EQUAL(12, w.k.lastSends);
+  TEST_ASSERT_FALSE(w.b.lastInfo.hasSends);  // this hub never said it reads them
+  w.b.answer.readsSends = true;
+  w.b.inputs[0] = false;
+  w.b.clock += 30;
+  w.run();
+  w.b.inputs[0] = true;
+  w.b.sendsEach = 1;
+  w.b.clock += 30;
+  w.run();
+  TEST_ASSERT_TRUE(w.b.lastInfo.hasSends);
+  TEST_ASSERT_EQUAL(1, w.b.lastInfo.sends);
 }
 
 static void asked_for_proof_the_node_reports_again() {
@@ -609,6 +691,9 @@ int main() {
   RUN_TEST(the_clock_learns_its_rate);
   RUN_TEST(an_alert_goes_out_at_once_and_echoes_the_hubs_number);
   RUN_TEST(asked_for_proof_the_node_reports_again);
+  RUN_TEST(a_node_being_placed_reports_every_few_seconds);
+  RUN_TEST(asked_to_blink_the_node_blinks_once);
+  RUN_TEST(the_sends_an_alert_took_reach_a_hub_that_reads_them);
   RUN_TEST(an_unconfirmed_alert_waits_with_its_time_and_backs_off);
   RUN_TEST(ages_follow_the_clocks_rate);
   RUN_TEST(the_hubs_settings_are_followed);

@@ -7,6 +7,10 @@
 # Every node takes what this signs, so it signs only a commit that is on main and whose Checks passed: a tag pushed by
 # mistake fails here, before the key is used. The key is kept in the release environment, which only a v* tag may
 # use. As the hub's release workflow does.
+#
+# Before anything is published, the test node beside the real hub, put back on the release before, takes the new one
+# over the air, as nodes in the field will, and must come back running it (tools/ota_check.py): a release whose update
+# fails, or does not start, is never published.
 name: Release
 
 on:
@@ -92,6 +96,64 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: 'out/*'
+
+      - name: Keep the files for the next jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: release
+          path: out/
+          retention-days: 7
+
+  # On the PC beside the hub, as node.yml runs: one test node, so a run of that waits for this, and this for it.
+  over-the-air:
+    needs: release
+    runs-on: [self-hosted, node]
+    timeout-minutes: 30
+    permissions:
+      contents: read  # the release before, to put back on the node; nothing here writes
+    concurrency:
+      group: node
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0  # for the tag before this one
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release
+          path: out
+
+      - name: The release before, as nodes in the field run it
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $previous = git describe --tags --abbrev=0 "$env:GITHUB_SHA^"
+          if (-not $previous) { throw "no release before $env:GITHUB_REF_NAME" }
+          gh release download $previous -p '*-esp32dev.bin' -D previous
+          if ($LASTEXITCODE -ne 0) { throw "could not download $previous" }
+
+      - name: The test node updates to it over the air from the real hub
+        shell: powershell
+        run: |
+          $new = Get-ChildItem out\*-esp32dev.bin | Select-Object -First 1
+          $previous = Get-ChildItem previous\*-esp32dev.bin | Select-Object -First 1
+          py tools/ota_check.py $env:NODE_PORT $env:HUB_HOST $new.FullName $previous.FullName --secrets $env:HUB_SECRETS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  publish:
+    needs: [release, over-the-air]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release
+          path: out
 
       - name: Publish the release
         shell: bash

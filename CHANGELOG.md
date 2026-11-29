@@ -5,6 +5,18 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- **Place it**, on a node's page on the hub: the node reports every 2 seconds for 5 minutes, showing its signal on its
+  LED as the page does, so it can be mounted where the hub hears it well. It stops when the hub says, or after 10
+  minutes whatever the hub says. **Find this node** makes its LED blink red and green for 15 seconds at its next report.
+- After each alert the node tells the hub at once how long it took and, to a hub that reads it, how many sends it
+  needed through every wake: the hub's page warns of a node whose alerts needed resending, close to being missed. A
+  hub from before refuses longer node info, so the node adds the sends only once the hub's confirmations say it reads
+  them.
+- A release is published only once the test node beside the real hub, put back on the release before, has taken it
+  over the air and come back running it: `tools/ota_check.py`, in the release workflow. The first run found that a
+  classic ESP32 on 0.4.0 cannot take an update over the air, as its fetch takes longer than the 5 minutes allowed
+  (fixed in 0.5.0): such a node needs 0.5.0 over USB, once.
+
 ## [0.5.0] - 2026-11-29
 
 It speaks to the hub's 0.6.0 or later, as 0.4.0 does; its updates come twice as fast from the hub's 0.9.0 on.

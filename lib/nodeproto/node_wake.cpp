@@ -38,6 +38,10 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
     k.infoDue = true;  // the hub's silent time follows how often the node says it reports
   }
   k.walkUntil = h.walkUntil;
+  if (h.place && !k.placing) k.placingSince = b.now();
+  k.placing = h.place;
+  if (h.find) k.findAsked = true;
+  k.hubReadsSends = h.readsSends;
   k.updateReady = h.update;
   k.hardwareWaiting = h.hardware;
   if (!h.hardware) k.hardwareTries = 0;
@@ -57,6 +61,8 @@ static S2oInfo infoOf(const NwKept& k, const NwConfig& c) {
   info.restarts = k.restarts;
   info.responseMs = k.responseMs ? k.responseMs : S2O_RESPONSE_UNKNOWN;
   info.refused = k.refused;
+  info.hasSends = k.hubReadsSends && k.lastSends;  // a hub from before would refuse the longer info
+  info.sends = k.lastSends;
   return info;  // the board adds its chip, sensor and version
 }
 
@@ -111,9 +117,16 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
     r.age = k.clock.real(now - k.waiting.items[0].at);
     int i = inputIndex(r.input);
     ok = send(r, i);
+    int sends = k.alertSends + b.lastSends();
+    k.alertSends = (uint16_t)(sends < 65000 ? sends : 65000);
     if (ok && !alerted) {  // from the program starting to the hub having it; the chip's own start-up comes before
       uint32_t took = b.millis();
       k.responseMs = (uint16_t)(took < 65000 ? took : 65000);
+    }
+    if (ok) {  // the hub learns from the info how long it took and how many sends it needed: few to spare is a warning
+      k.lastSends = (uint8_t)(k.alertSends < 255 ? k.alertSends : 255);
+      k.alertSends = 0;
+      k.infoDue = true;
     }
     bool walking = walkTest(k, c, now);
     if (walking) {
@@ -129,7 +142,10 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
 
   // Then each input's state, when there is something to say: still on, which keeps the hub's alert going; gone off; or a
   // regular report, which tells the hub the node is alive.
-  bool regular = !k.regularSent || now - k.lastRegularAt >= k.clock.nodeSeconds(nwReportEveryS(k, c)) || stopping;
+  // Being placed, it reports each wake, so the hub's page and its light show the signal where it is held.
+  bool placing = k.placing && now - k.placingSince < NW_PLACE_MAX_S;
+  bool due = !k.regularSent || now - k.lastRegularAt >= k.clock.nodeSeconds(nwReportEveryS(k, c)) || stopping;
+  bool regular = due || placing;
   for (int i = 0; ok && i < c.inputCount; i++) {
     bool repeat = on[i] && !sentAlert[i], cleared = !on[i] && k.reportedOn[i];
     if (!repeat && !cleared && !regular) continue;
@@ -157,9 +173,16 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   // After a power-up or the reset button, the LED says at once whether the hub heard the node, and how well, even with
   // no alert to show it with: pressing reset is how to check a node where it is mounted.
   if (firstStart && k.walkAtPowerUp && !shown) b.showSignal(ok);
-  if (ok && (regular || firstStart || k.infoDue)) {
+  else if (placing && !shown) b.showSignal(ok);
+  if (ok && (due || firstStart || k.infoDue)) {
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;
+  }
+  // Asked to blink: once, after what it had to send. Its next report carries the number from that confirmation, which
+  // tells the hub it was done.
+  if (k.findAsked) {
+    k.findAsked = false;
+    b.blinkToBeFound();
   }
 
   // Hardware settings made on the hub: the node takes them by restarting into them, with nothing left to report. A few
@@ -198,6 +221,9 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   } else if (anyOn) {  // while an input is on, it cannot wake the node again, so a timer does, to keep the hub's alert going
     int64_t repeat = k.clock.nodeSeconds(repeatS(k, c));
     sleep.ms = (uint64_t)(repeat > 1 ? repeat : 1) * 1000;
+    if (k.placing && now - k.placingSince < NW_PLACE_MAX_S && sleep.ms > S2O_PLACE_EVERY_S * 1000) sleep.ms = S2O_PLACE_EVERY_S * 1000;
+  } else if (k.placing && now - k.placingSince < NW_PLACE_MAX_S) {
+    sleep.ms = S2O_PLACE_EVERY_S * 1000;
   } else {
     int64_t next = k.lastRegularAt + k.clock.nodeSeconds(nwReportEveryS(k, c)) - b.now();
     sleep.ms = (uint64_t)(next > 1 ? next : 1) * 1000;
