@@ -4,10 +4,11 @@
 
 extern const uint8_t BROADCAST[6];
 
-// What the hub sent: a few at a time, as the parts of an update come together.
+// What the hub sent: a few at a time, as the parts of an update come together. As big as ESP-NOW carries, 1470 bytes
+// since IDF 5.4, for the big parts of an update; so each is kept static, not on a task's stack.
 struct Heard {
   uint8_t from[6];
-  uint8_t data[250];
+  uint8_t data[1470];
   int len;
   int rssi;
 };

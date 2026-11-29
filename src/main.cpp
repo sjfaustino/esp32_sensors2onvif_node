@@ -97,7 +97,7 @@ class Board : public NwBoard {
         clearHeard();
         esp_now_send(pairing().hubMac, message, len);
         uint32_t start = ::millis(), left;
-        Heard h;
+        static Heard h;  // too big for the stack; the loop alone uses it
         while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
           if (confirms(h, r, out)) return true;
       }
@@ -158,7 +158,7 @@ class Board : public NwBoard {
       clearHeard();
       esp_now_send(pairing().hubMac, ask, sizeof(ask));
       uint32_t start = ::millis(), left;
-      Heard h;
+      static Heard h;  // too big for the stack; the loop alone uses it
       while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h)) {
         S2oHardware offered;
         if (memcmp(h.from, pairing().hubMac, 6) != 0 || h.len != S2O_HARDWARE_LEN || !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) ||

@@ -5,6 +5,10 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+- An update over the air comes in parts of up to 1440 bytes in place of 200, as ESP-NOW from ESP-IDF 5.4 on carries
+  1470, so it takes a few times fewer asks. The node says so in its ask; a hub from before ignores that ask, so after
+  two unanswered the node asks for the small parts. Needs the hub's firmware from after 0.8.1 for the big parts.
+
 - An update over the air takes about a minute for 1 MB, not over 6: after the hub's 4 parts for each ask came, the node
   still waited out the rest of 300 ms before asking for more. A classic ESP32's 1 MB never finished within the 5 minutes
   an update may take, so it failed at 77% each time, and stopped trying that file after the third. Found by the first

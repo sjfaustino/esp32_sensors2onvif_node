@@ -80,7 +80,7 @@ bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_L
     setChannel(ch);
     clearHeard();
     esp_now_send(BROADCAST, hello, sizeof(hello));
-    Heard h;
+    static Heard h;  // too big for the stack; the loop alone uses it
     if (!takeHeard(ANSWER_WAIT_MS, h) || !readAnswer(h, state, channel, hubPublic, key)) continue;
     memcpy(from, h.from, 6);
     // Once paired, only the hub it paired with: anything else answering in its place could take its alerts.

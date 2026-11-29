@@ -24,7 +24,7 @@ static int lastRssi = 0;
 
 static void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
   if (len > (int)sizeof(Heard::data)) return;
-  Heard h;
+  static Heard h;  // only the Wi-Fi task calls this, one message at a time
   memcpy(h.from, info->src_addr, 6);
   memcpy(h.data, data, len);
   h.len = len;

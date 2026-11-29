@@ -117,6 +117,9 @@ void updateFirmware(NwKept& k) {
   NpUpdate::Result result = NpUpdate::IGNORED;
   uint32_t started = millis();
   bool stopped = false, quiet = false;
+  // Big parts, as ESP-NOW now carries, take a few times fewer asks. A hub from before them does not answer the ask
+  // that says so: unanswered twice, with nothing yet from it, the node asks the short way.
+  bool big = true, answered = false;
   int silent = 0;
   const Pairing& hub = pairing();
   addPeer(hub.hubMac);
@@ -131,17 +134,26 @@ void updateFirmware(NwKept& k) {
       quiet = true;
       break;
     }
-    uint8_t ask[S2O_ASK_LEN];
-    s2oAsk(nodeKey(), ownMac(), update.image(), update.begun() ? update.offset() : S2O_DESCRIBE, ask);
+    if (big && !answered && silent >= 2) {
+      big = false;
+      Serial.println("The hub does not answer the ask for big parts; asking for small ones.");
+    }
+    uint8_t ask[S2O_ASK_BIG_LEN];
+    uint32_t at = update.begun() ? update.offset() : S2O_DESCRIBE;
+    if (big)
+      s2oAskBig(nodeKey(), ownMac(), update.image(), at, S2O_PART_BIG_MAX, ask);
+    else
+      s2oAsk(nodeKey(), ownMac(), update.image(), at, ask);
     clearHeard();
-    esp_now_send(hub.hubMac, ask, sizeof(ask));
+    esp_now_send(hub.hubMac, ask, big ? S2O_ASK_BIG_LEN : S2O_ASK_LEN);
     bool progress = false;
     int parts = 0;
     uint32_t askedAt = millis(), left;
-    Heard h;
+    static Heard h;  // too big for the stack; the loop alone uses it
     while ((left = npTimeLeft(askedAt, PART_WAIT_MS, millis())) > 0 && takeHeard(left, h)) {
       S2oPart part;
       if (memcmp(h.from, hub.hubMac, 6) != 0 || !s2oReadPart(h.data, h.len, part) || !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len)) continue;
+      answered = true;
       if (part.offset == S2O_DESCRIBE) {
         Serial.printf("Update %.*s, %u bytes.\n", part.len, (const char*)part.data, (unsigned)part.size);
         result = update.described(part.image, part.size, part.data, part.len);
