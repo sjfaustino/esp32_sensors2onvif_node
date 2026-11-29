@@ -10,6 +10,10 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
   such a node, back from 0.6.0 to 0.5.0, was never heard again by the hub's 0.10.0, which kept answering it in forms
   only 0.6.0 takes: the longer confirmation, fixed in the hub's 0.10.1, and Long Range, fixed after it. The hub here
   is now one with both fixes.
+- `tools/versions_check.py` says SKIP for whether the hub's answers went in a mode the older firmware hears, when the
+  hub's PC build cannot say which mode it used, rather than passing what it could not see; removes the worktrees of
+  releases it no longer checks against; and with `--hub-here-only` runs only the checks of the hub here, as the hub's
+  own CI now does for each of its commits, against the node's two newest releases.
 - The PC build (env sim) can say in its info what 0.6.0 adds (`extras`, `lr`), and be told where to start numbering
   its sealed messages (`seal`).
 

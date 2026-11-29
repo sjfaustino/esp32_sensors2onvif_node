@@ -2,6 +2,7 @@
 
     python tools/versions_check.py      # builds what it needs under .pio/versions, then runs the three checks
     python tools/versions_check.py --node-release v0.5.0 --hub-release v0.9.0   # against releases of your choice
+    python tools/versions_check.py --node-release v0.5.0 --hub-here-only        # as the hub's CI runs it
 
   1. the node's release before against the hub here (the hub submodule's), with that release's own tools/hub_check.py:
      a node not yet updated, beside a hub that was;
@@ -12,7 +13,8 @@
 
 Each pairing found a fault the other tests could not: the third, two in the hub's 0.10.0, whose fixes came in 0.10.1. A
 hub answer sent in Long Range is taken as not heard by firmware from before the node's 0.6.0, which cannot hear it; a
-hub build without the PC build's last-mode command is taken to answer every message in the usual mode.
+hub build without the PC build's last-mode command cannot say which mode it answered in: the Long Range part of the
+third check is then skipped, and says so, rather than passed unseen.
 """
 import base64, http.client, json, os, subprocess, sys, tempfile, time
 
@@ -72,6 +74,25 @@ def built(repo, tag, env, submodules):
     return path
 
 
+def prune(in_use):
+    """Removes the worktrees of releases no longer checked against: all but those in use and each project's two newest."""
+    import shutil
+    if not os.path.isdir(BUILDS):
+        return
+    keep = set(in_use)
+    for repo, prefix in ((HERE, os.path.basename(HERE)), (HUB, 'hub')):
+        keep.update(f'{prefix}-{t}' for t in git(repo, 'tag', '--list', 'v*', '--sort=-v:refname').split()[:2])
+    for name in sorted(os.listdir(BUILDS)):
+        if name in keep:
+            continue
+        repo = HUB if name.startswith('hub-') else HERE
+        subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(BUILDS, name)], capture_output=True)
+        shutil.rmtree(os.path.join(BUILDS, name), ignore_errors=True)
+        print(f'-- removed the worktree of {name}, no longer checked against', flush=True)
+    for repo in (HERE, HUB):
+        subprocess.run(['git', '-C', repo, 'worktree', 'prune'], capture_output=True)
+
+
 def run_check(title, script, hub_dir):
     print(f'\n== {title}', flush=True)
     code = subprocess.run([sys.executable, script, hub_dir]).returncode
@@ -101,6 +122,7 @@ class Program:
 def going_back(new_sim, old_sim, old_tag):
     print(f'\n== a node going back from this firmware to {old_tag}, as when its update is undone', flush=True)
     hub_exe = os.path.join(HUB, '.pio', 'build', 'host', EXE)
+    unseen = []  # answers whose mode this hub build could not say
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as storage:
         hub = Program([hub_exe, '8000', storage, PASSWORD])
         node = Program([new_sim])
@@ -122,7 +144,10 @@ def going_back(new_sim, old_sim, old_tag):
                     time.sleep(0.05)
                     answer = sent_now()
                 mode = hub.ask('last-mode', 'done last-mode')
-                mode = mode[len('done last-mode:'):].strip() if mode.startswith('done') else 'usual'
+                if not mode.startswith('done'):  # a hub build from before the command: what it sent in is not known
+                    unseen.append(True)
+                    return (answer.split()[-1], 'usual') if answer else ('', '')
+                mode = mode[len('done last-mode:'):].strip()
                 return (answer.split()[-1], mode) if answer else ('', '')
 
             node.ask('seal 1', 'ok')  # below the 1000 every build starts at, so the one taking over uses new numbers
@@ -169,6 +194,9 @@ def going_back(new_sim, old_sim, old_tag):
                   and row.get('inLongRange') is False, row)
             got, sends = confirmed(node, 4, fresh, False)
             check('and its next report is confirmed at its first send', got is not None and sends == 1, sends)
+            if unseen:
+                print('SKIP whether the answers went in a mode the older firmware hears: this hub build cannot say which mode '
+                      'it answered in (its PC build has no last-mode command), so only their form was checked')
         finally:
             hub.stop()
             node.stop()
@@ -179,17 +207,22 @@ def main():
     p = argparse.ArgumentParser(description='Check this node against the releases before, of itself and of the hub.')
     p.add_argument('--node-release', help="the node's release to check against, instead of the one before HEAD")
     p.add_argument('--hub-release', help="the hub's release to check against, instead of the one before the hub here")
+    p.add_argument('--hub-here-only', action='store_true',
+                   help="only the checks of the hub here, as the hub's CI runs them for its own commit: not this node against an older hub")
     args = p.parse_args()
-    node_tag, hub_tag = args.node_release or release_before(HERE), args.hub_release or release_before(HUB)
-    print(f'this node against its {node_tag}, and the hub here against its {hub_tag}', flush=True)
+    node_tag = args.node_release or release_before(HERE)
+    hub_tag = None if args.hub_here_only else args.hub_release or release_before(HUB)
+    print(f'this node against its {node_tag}' + (f', and the hub here against its {hub_tag}' if hub_tag else ', with the hub here'), flush=True)
     for exe, how in ((os.path.join(HERE, '.pio', 'build', 'sim', EXE), 'pio run -e sim'),
                      (os.path.join(HUB, '.pio', 'build', 'host', EXE), 'pio run -e host -d hub')):
         if not os.path.exists(exe):
             sys.exit(f'missing {exe}: {how}')
     old_node = built(HERE, node_tag, 'sim', True)
-    old_hub = built(HUB, hub_tag, 'host', False)
+    old_hub = None if args.hub_here_only else built(HUB, hub_tag, 'host', False)
+    prune({os.path.basename(old_node)} | ({os.path.basename(old_hub)} if old_hub else set()))
     run_check(f'node {node_tag} against the hub here', os.path.join(old_node, 'tools', 'hub_check.py'), HUB)
-    run_check(f'this node against hub {hub_tag}', os.path.join(HERE, 'tools', 'hub_check.py'), old_hub)
+    if old_hub:
+        run_check(f'this node against hub {hub_tag}', os.path.join(HERE, 'tools', 'hub_check.py'), old_hub)
     going_back(os.path.join(HERE, '.pio', 'build', 'sim', EXE), os.path.join(old_node, '.pio', 'build', 'sim', EXE), node_tag)
     print(f'\n{len(failures)} failure(s): ' + '; '.join(failures) if failures else '\nall passed')
     sys.exit(1 if failures else 0)
