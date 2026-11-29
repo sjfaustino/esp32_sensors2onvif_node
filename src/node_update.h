@@ -8,7 +8,8 @@ extern const char* const VERSION;  // this firmware's, as the hub reads it from 
 
 // At the first start of a wake: whether this firmware is an update still to reach the hub, and, after a restart, why
 // the node restarted and how often so far, and an update that was undone, which is not tried again.
-void noteStart(NwKept& k, bool restarted);
+// keptLost: the memory kept through sleep did not survive, as when the power went, so alerts flash says it held are lost.
+void noteStart(NwKept& k, bool restarted, bool keptLost);
 bool underTest();
 void keepFirmware();
 void undoFirmware();  // does not return

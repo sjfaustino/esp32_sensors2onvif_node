@@ -41,7 +41,12 @@ static void heardFromHub(NwKept& k, NwBoard& b, const S2oForNode& h) {
   if (h.place && !k.placing) k.placingSince = b.now();
   k.placing = h.place;
   if (h.find) k.findAsked = true;
-  k.hubReadsSends = h.readsSends;
+  k.hubReadsSends = h.readsExtras;
+  if (h.longRange != k.longRange) {
+    k.longRange = h.longRange;
+    b.setLongRange(h.longRange);
+    k.infoDue = true;  // so the hub answers it in that mode
+  }
   k.updateReady = h.update;
   k.hardwareWaiting = h.hardware;
   if (!h.hardware) k.hardwareTries = 0;
@@ -61,8 +66,10 @@ static S2oInfo infoOf(const NwKept& k, const NwConfig& c) {
   info.restarts = k.restarts;
   info.responseMs = k.responseMs ? k.responseMs : S2O_RESPONSE_UNKNOWN;
   info.refused = k.refused;
-  info.hasSends = k.hubReadsSends && k.lastSends;  // a hub from before would refuse the longer info
+  info.hasExtras = k.hubReadsSends;  // a hub from before would refuse the longer info
   info.sends = k.lastSends;
+  info.lost = k.lost;
+  info.longRange = k.longRange;
   return info;  // the board adds its chip, sensor and version
 }
 
@@ -183,6 +190,11 @@ NwSleep nwWake(NwKept& k, const NwConfig& c, NwBoard& b, bool firstStart, int mv
   if (ok && (due || firstStart || k.infoDue)) {
     b.sendInfo(infoOf(k, c));
     k.infoDue = false;
+  }
+  // What it still holds, kept in flash: should the power go before the hub has them, the next start counts them lost.
+  if (k.waiting.count != k.pendingSaved) {
+    b.savePending((uint16_t)k.waiting.count);
+    k.pendingSaved = (uint16_t)k.waiting.count;
   }
 
   // Hardware settings made on the hub: the node takes them by restarting into them, with nothing left to report. A few

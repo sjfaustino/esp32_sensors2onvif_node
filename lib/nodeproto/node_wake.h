@@ -62,6 +62,9 @@ struct NwKept {
   bool hubReadsSends;     // the hub takes how many sends the last alert needed, in the info
   uint16_t alertSends;    // sends of the alert at the head of the queue so far, through every wake
   uint8_t lastSends;      // and of the last alert confirmed
+  uint16_t pendingSaved;  // how many alerts flash says it holds unconfirmed, so a start without this memory knows they were lost
+  uint16_t lost;          // alerts it held when it lost power, since it was set up, from flash
+  bool longRange;         // it sends in ESP-NOW's Long Range mode, as the hub asked, kept in flash too
 };
 
 // What a wake needs from the board.
@@ -78,7 +81,11 @@ class NwBoard {
   // never did; otherwise out is what came with the confirmation.
   virtual bool send(const S2oReport& r, S2oForNode& out) = 0;
   virtual void sendInfo(const S2oInfo& info) = 0;
-  virtual int lastSends() { return 1; }         // how many times the last send() sent its report
+  virtual int lastSends() { return 1; }  // how many times the last send() sent its report
+  // Keeps in flash how many alerts it holds unconfirmed. Only when that changes and a wake ends with some, or with none
+  // after some, so an alert confirmed at once costs no write.
+  virtual void savePending(uint16_t count) {}
+  virtual void setLongRange(bool on) {}         // from now on it sends in Long Range, or the usual mode; kept in flash
   virtual void blinkToBeFound() {}              // the LED, for some seconds, so someone can tell which node this is
   virtual void showSignal(bool confirmed) = 0;  // the walk test's LED, by the signal of the last confirmation
   virtual bool underTest() = 0;                 // running an update that has not reached the hub yet

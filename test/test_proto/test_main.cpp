@@ -295,6 +295,10 @@ struct FakeBoard : NwBoard {
   int sendsEach = 1, blinks = 0;  // how many times each send() sends, as the radio needed; times asked to blink
   int lastSends() override { return sendsEach; }
   void blinkToBeFound() override { blinks++; }
+  std::vector<int> pendingSaves;  // each count kept in flash
+  void savePending(uint16_t n) override { pendingSaves.push_back(n); }
+  std::vector<bool> modes;  // each change of mode the hub asked for
+  void setLongRange(bool on) override { modes.push_back(on); }
   void showSignal(bool) override { signals++; }
   bool underTest() override { return testing; }
   void keepFirmware() override {
@@ -399,8 +403,8 @@ static void the_sends_an_alert_took_reach_a_hub_that_reads_them() {
   w.run();
   TEST_ASSERT_EQUAL(infos + 1, w.b.infos);  // at once after the alert, not at the next regular report
   TEST_ASSERT_EQUAL(12, w.k.lastSends);
-  TEST_ASSERT_FALSE(w.b.lastInfo.hasSends);  // this hub never said it reads them
-  w.b.answer.readsSends = true;
+  TEST_ASSERT_FALSE(w.b.lastInfo.hasExtras);  // this hub never said it reads them
+  w.b.answer.readsExtras = true;
   w.b.inputs[0] = false;
   w.b.clock += 30;
   w.run();
@@ -408,8 +412,61 @@ static void the_sends_an_alert_took_reach_a_hub_that_reads_them() {
   w.b.sendsEach = 1;
   w.b.clock += 30;
   w.run();
-  TEST_ASSERT_TRUE(w.b.lastInfo.hasSends);
+  TEST_ASSERT_TRUE(w.b.lastInfo.hasExtras);
   TEST_ASSERT_EQUAL(1, w.b.lastInfo.sends);
+}
+
+// What it holds unconfirmed goes to flash only when a wake ends with some, or with none after some: an alert the hub
+// confirms at once costs no write. The info says what it lost, from flash at its start.
+static void held_alerts_are_kept_in_flash_only_when_held() {
+  Wake w;
+  w.run(true);
+  w.b.inputs[0] = true;
+  w.b.clock += 10;
+  w.run();
+  TEST_ASSERT_EQUAL(0, (int)w.b.pendingSaves.size());  // confirmed at once
+  w.b.hubThere = false;
+  w.b.inputs[0] = false;
+  w.b.fired[0] = true;
+  w.b.clock += 10;
+  w.run();
+  TEST_ASSERT_EQUAL(1, (int)w.b.pendingSaves.size());
+  TEST_ASSERT_EQUAL(1, w.b.pendingSaves[0]);
+  w.b.clock += 30;
+  w.run();  // still unconfirmed: the same count, no write
+  TEST_ASSERT_EQUAL(1, (int)w.b.pendingSaves.size());
+  w.b.hubThere = true;
+  w.b.answer.readsExtras = true;
+  w.k.lost = 4;  // as noteStart read it
+  w.b.clock += 600;
+  w.run();
+  TEST_ASSERT_EQUAL(2, (int)w.b.pendingSaves.size());
+  TEST_ASSERT_EQUAL(0, w.b.pendingSaves[1]);
+  TEST_ASSERT_TRUE(w.b.lastInfo.hasExtras);
+  TEST_ASSERT_EQUAL(4, w.b.lastInfo.lost);
+}
+
+// Long Range, when the hub asks: kept, said in the info, and given up when a confirmation no longer asks.
+static void long_range_follows_the_hub() {
+  Wake w;
+  w.run(true);
+  TEST_ASSERT_EQUAL(0, (int)w.b.modes.size());
+  w.b.answer.longRange = true;
+  int infos = w.b.infos;
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_EQUAL(1, (int)w.b.modes.size());
+  TEST_ASSERT_TRUE(w.b.modes[0] && w.k.longRange);
+  TEST_ASSERT_TRUE(w.b.lastInfo.longRange);
+  TEST_ASSERT_TRUE(w.b.infos > infos);
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_EQUAL(1, (int)w.b.modes.size());  // asked again: nothing new
+  w.b.answer.longRange = false;
+  w.b.clock += 7200;
+  w.run();
+  TEST_ASSERT_EQUAL(2, (int)w.b.modes.size());
+  TEST_ASSERT_FALSE(w.b.modes[1] || w.k.longRange || w.b.lastInfo.longRange);
 }
 
 static void asked_for_proof_the_node_reports_again() {
@@ -697,6 +754,8 @@ int main() {
   RUN_TEST(asked_for_proof_the_node_reports_again);
   RUN_TEST(a_node_being_placed_reports_every_few_seconds);
   RUN_TEST(asked_to_blink_the_node_blinks_once);
+  RUN_TEST(held_alerts_are_kept_in_flash_only_when_held);
+  RUN_TEST(long_range_follows_the_hub);
   RUN_TEST(the_sends_an_alert_took_reach_a_hub_that_reads_them);
   RUN_TEST(an_unconfirmed_alert_waits_with_its_time_and_backs_off);
   RUN_TEST(ages_follow_the_clocks_rate);

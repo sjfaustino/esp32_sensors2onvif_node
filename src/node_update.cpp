@@ -47,7 +47,7 @@ static uint8_t restartReason() {
   }
 }
 
-void noteStart(NwKept& k, bool restarted) {
+void noteStart(NwKept& k, bool restarted, bool keptLost) {
   // Just updated to, and not yet kept. The chip goes back to the old firmware by itself only after a reset, not after a
   // wake from deep sleep, so the node undoes it itself if it cannot reach the hub.
   esp_ota_img_states_t state;
@@ -68,6 +68,19 @@ void noteStart(NwKept& k, bool restarted) {
     Serial.println("The last update did not reach the hub, so it was undone.");
   }
   k.refused = p.getUInt("refused", 0);
+  // Alerts it held unconfirmed, as flash says, with the memory that held them gone: the power went before the hub had
+  // them. Counted, so the hub can say so; a crash or a brownout keeps that memory, and they are sent as usual.
+  uint16_t pending = p.getUShort("pending", 0);
+  k.lost = p.getUShort("lost", 0);
+  if (keptLost && pending) {
+    k.lost = (uint16_t)(k.lost + pending < 0xFFFF ? k.lost + pending : 0xFFFF);
+    p.putUShort("lost", k.lost);
+    p.putUShort("pending", 0);
+    Serial.printf("Lost %u alerts the hub had not confirmed when the power went.\n", (unsigned)pending);
+    pending = 0;
+  }
+  k.pendingSaved = pending;
+  k.longRange = p.getBool("lr", false);
   p.end();
 }
 

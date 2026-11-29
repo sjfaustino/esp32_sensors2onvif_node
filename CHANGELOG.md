@@ -12,6 +12,14 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
   needed through every wake: the hub's page warns of a node whose alerts needed resending, close to being missed. A
   hub from before refuses longer node info, so the node adds the sends only once the hub's confirmations say it reads
   them.
+- Alerts the node holds unconfirmed are kept in flash, but only when a wake ends with some, so an alert the hub
+  confirms at once costs no write. Should the power go before the hub has them, the next start counts them as lost,
+  in flash, and the node's info tells the hub, whose page then says so and sends **node lost alerts**. A crash or a
+  brownout keeps the memory that holds them, and they are sent as usual.
+- **Long Range**, set for the node on the hub: the node then sends in ESP-NOW's Long Range mode, which reaches further
+  at 250 kbit/s, kept in flash, and falls back to the usual mode for a message the hub does not answer. It always hears
+  the hub in either mode. The extras in the info (sends, lost) and the Long Range flag go only to a hub from after
+  0.9.0, which says it reads them.
 - A release is published only once the test node beside the real hub, put back on the release before, has taken it
   over the air and come back running it: `tools/ota_check.py`, in the release workflow. The first run found that a
   classic ESP32 on 0.4.0 cannot take an update over the air, as its fetch takes longer than the 5 minutes allowed

@@ -19,6 +19,7 @@
 #include "node_tests.h"
 #include "node_update.h"
 #include "node_wake.h"
+#include "range_ping.h"
 #include "s2o_messages.h"
 #include "version.h"
 
@@ -95,14 +96,19 @@ class Board : public NwBoard {
     sends_ = 0;
     for (int round = 0; round < 2; round++) {
       setChannel(pairing().channel);
-      for (int i = 0; i < SEND_TRIES; i++) {
-        clearHeard();
-        esp_now_send(pairing().hubMac, message, len);
-        sends_++;
-        uint32_t start = ::millis(), left;
-        static Heard h;  // too big for the stack; the loop alone uses it
-        while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
-          if (confirms(h, r, out)) return true;
+      // In Long Range first, when the hub asked for it, then in the usual mode, which the hub always hears as well: a hub
+      // that has not yet allowed Long Range, as just after it started, still gets the alert.
+      for (int mode = kept.longRange ? 0 : 1; mode < 2; mode++) {
+        rpSendMode(pairing().hubMac, mode == 0);
+        for (int i = 0; i < SEND_TRIES; i++) {
+          clearHeard();
+          esp_now_send(pairing().hubMac, message, len);
+          sends_++;
+          uint32_t start = ::millis(), left;
+          static Heard h;  // too big for the stack; the loop alone uses it
+          while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h))
+            if (confirms(h, r, out)) return true;
+        }
       }
       // No confirmation: the router may have moved the hub to another channel.
       uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
@@ -113,6 +119,21 @@ class Board : public NwBoard {
   }
 
   int lastSends() override { return sends_; }
+
+  void savePending(uint16_t count) override {
+    Preferences p;
+    p.begin("node", false);
+    p.putUShort("pending", count);
+    p.end();
+  }
+
+  void setLongRange(bool on) override {
+    Preferences p;
+    p.begin("node", false);
+    p.putBool("lr", on);
+    p.end();
+    Serial.printf("The hub asks for %s.\n", on ? "Long Range" : "the usual mode");
+  }
 
   // Red and green in turn, and on a board with a screen a word too, so the one asked for stands out from the others.
   void blinkToBeFound() override {
@@ -213,6 +234,7 @@ void setup() {
   // A first start: power-up, a reset, or a wake left by other firmware, whose kept state means nothing here.
   bool restarted = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED;
   bool firstStart = restarted || keptMark != KEPT_MARK;
+  bool keptLost = keptMark != KEPT_MARK;  // as when the power went: alerts held in it are gone
   if (keptMark != KEPT_MARK) {
     memset(&kept, 0, sizeof(kept));
     keptMark = KEPT_MARK;
@@ -225,7 +247,7 @@ void setup() {
   if (nwStillFlat(kept, config, mv, sleep)) sleepMs(sleep.ms, sleep.wakeOnInputs);
 
   loadPairing();
-  noteStart(kept, firstStart);
+  noteStart(kept, firstStart, keptLost);
   if (firstStart) {
     kept.walkAtPowerUp = kept.restart == S2O_RESTART_POWER || kept.restart == S2O_RESTART_BUTTON;
     char mine[FINGERPRINT_SIZE];

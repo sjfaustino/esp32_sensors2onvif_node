@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include "node_radio.h"
+#include "range_ping.h"
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_now.h>
@@ -72,6 +73,7 @@ bool startRadio() {
   esp_read_mac(myMac, ESP_MAC_WIFI_STA);
   heardQueue = xQueueCreateStatic(HEARD_ROOM, sizeof(Heard), heardQueueStore, &heardQueueState);
   if (esp_now_init() != ESP_OK || esp_now_register_recv_cb(onReceive) != ESP_OK || esp_now_register_send_cb(onSent) != ESP_OK) return false;
+  rpAllowLongRange();  // it hears the hub in either mode, so a change of mode on either side is never missed
   addPeer(BROADCAST);
   return true;
 }
