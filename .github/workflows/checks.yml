@@ -74,3 +74,10 @@ jobs:
           pio run -e sim
           pio run -e host -d hub
           python tools/hub_check.py
+
+      # Nodes and hubs in the field run mixed versions: the node's release before against this hub, this node against
+      # the hub's release before, and a node going back to its release before, as when its update is undone.
+      - name: The node and the hub against each other's release before
+        run: |
+          git -C hub fetch --tags --quiet
+          python tools/versions_check.py

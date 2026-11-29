@@ -13,6 +13,7 @@ pio test -e native            # the unit tests: the messages, and every decision
 pio run -e esp32c6            # the firmware for your board; CI builds every board and the test modes
 pio run -e sim                # then, with the hub's PC build (pio run -e host -d hub):
 python tools/hub_check.py     # the node's message code against the hub, as the radio would carry it
+python tools/versions_check.py  # and against the releases before, of the node and of the hub, as the field mixes them
 pio run -e sim -t compiledb   # then python tools/tidy.py: clang-tidy's checks, as .clang-tidy lists them
 python tools/coverage.py      # how much of lib/nodeproto the unit tests run: .pio/coverage/report/index.html
 ```

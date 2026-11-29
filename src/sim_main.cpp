@@ -6,8 +6,12 @@
 //   answer HEX                                -> waiting CHANNEL | paired CHANNEL | bad
 //   report INPUT ACTIVE COUNTER AGE FRESH     -> report HEX   (once paired; sealed, as the board sends it)
 //   confirm INPUT ACTIVE COUNTER HEX          -> ok TIME EVERY REPEAT WALKUNTIL UPDATE PROVE FRESH HARDWARE | bad
-//   info EVERY SAVING SENSOR VERSION [FRESH]  -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts,
-//                                                with the hardware it runs)
+//   info EVERY SAVING SENSOR VERSION [FRESH [extras] [lr]]
+//                                             -> info HEX     (once paired; sealed, chip ESP32-C6, a brownout, 2 restarts,
+//                                                with the hardware it runs; extras: as from v0.6.0, the sends, lost and
+//                                                second sensor, which tell the hub it takes more; lr: sending in Long Range)
+//   seal NUMBER                               -> ok           (the next number to seal with: 1000 at the start, so a
+//                                                build that takes over this one's pairing does not reuse its numbers)
 //   hwask                                     -> hwask HEX    (for the hardware settings the hub has)
 //   hw HEX                                    -> hw NUMBER,SENSOR,SENSORPIN,TAMPERPIN,BATTERYPIN,CELL | refused WHY | bad
 //                                                (taken as the board takes them: newer, and able to work on a C6)
@@ -60,6 +64,9 @@ int main() {
     if (cmd == "mac" && sscanf(line, "%*s %599s", a) == 1) {
       size_t n;
       printf(parseHex(a, mac, 6, n) && n == 6 ? "ok\n" : "bad\n");
+    } else if (cmd == "seal" && sscanf(line, "%*s %u", &x) == 1) {
+      number = x;
+      printf("ok\n");
     } else if (cmd == "fingerprint") {
       char f[20];
       s2oFingerprintLong(pub, f);
@@ -107,6 +114,8 @@ int main() {
       s2oSetText(info.version, b);
       info.hasHardware = true;
       info.hardware = hw;
+      info.hasExtras = info.hasFresh && strstr(line, " extras") != nullptr;
+      info.longRange = strstr(line, " lr") != nullptr;
       uint8_t body[S2O_INFO_MAX], m[S2O_SEALED_EXTRA + S2O_INFO_MAX];
       int len = s2oSeal(nodeKey, mac, number++, body, s2oInfoBody(info, body), false, m);
       printf("info %s\n", hex(m, len).c_str());

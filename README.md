@@ -275,6 +275,9 @@ pio run -e host -d hub                               # the hub's PC build
 pio run -e esp32c6                                   # optional: hub_check fetches this firmware through the hub
 python tools/hub_check.py                            # the two together: pairing, a sealed alert, its confirmation and
                                                      # what comes with it, the info, and an update
+python tools/versions_check.py                       # the same against the releases before, of the node and the hub,
+                                                     # and a node going back to its release before, as an undone
+                                                     # update leaves it
 python tools/hw_check.py COM9 HUB --secrets PATH     # a real node, paired with a real hub, flashed with this build
                                                      # (pio run -e esp32dev first) and heard by the hub
 ```
