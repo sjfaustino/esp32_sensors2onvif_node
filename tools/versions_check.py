@@ -16,7 +16,7 @@ hub answer sent in Long Range is taken as not heard by firmware from before the 
 hub build without the PC build's last-mode command cannot say which mode it answered in: the Long Range part of the
 third check is then skipped, and says so, rather than passed unseen.
 """
-import json, os, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +92,27 @@ def prune(in_use):
         print(f'-- removed the worktree of {name}, no longer checked against', flush=True)
     for repo in (HERE, HUB):
         subprocess.run(['git', '-C', repo, 'worktree', 'prune'], capture_output=True)
+
+
+def login_now(script):
+    """A release's own tools/hub_check.py, with only its login brought up to date: its api(), which logged in with
+    Basic, logs in as this branch's does, Digest to a hub that offers it, as the hub's web port now takes nothing else.
+    What it checks of the node and the hub is the release's. Written beside it, as it finds its node's build from where
+    it is."""
+    text = open(script, encoding='utf-8').read()
+    m = re.search(r'^def api\(method, path, body=None\):\n(?:    .*\n)+', text, re.M)
+    if not m or 'Basic' not in m.group(0):
+        return script  # it logs in as this one does already
+    here = os.path.dirname(script)
+    shutil.copy(os.path.join(HERE, 'tools', 'hub_login.py'), os.path.join(here, 'hub_login.py'))
+    api = ("def api(method, path, body=None):\n"
+           "    from hub_login import DigestLogin, send\n"
+           "    status, _, data = send('127.0.0.1', WEB, method, path, DigestLogin('admin', PASSWORD), body, timeout=10)\n"
+           "    return status, data\n")
+    out = os.path.join(here, 'hub_check_login_now.py')
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write(text[:m.start()] + api + text[m.end():])
+    return out
 
 
 def run_check(title, script, hub_dir):
@@ -221,7 +242,7 @@ def main():
     old_node = built(HERE, node_tag, 'sim', True)
     old_hub = None if args.hub_here_only else built(HUB, hub_tag, 'host', False)
     prune({os.path.basename(old_node)} | ({os.path.basename(old_hub)} if old_hub else set()))
-    run_check(f'node {node_tag} against the hub here', os.path.join(old_node, 'tools', 'hub_check.py'), HUB)
+    run_check(f'node {node_tag} against the hub here', login_now(os.path.join(old_node, 'tools', 'hub_check.py')), HUB)
     if old_hub:
         run_check(f'this node against hub {hub_tag}', os.path.join(HERE, 'tools', 'hub_check.py'), old_hub)
     going_back(os.path.join(HERE, '.pio', 'build', 'sim', EXE), os.path.join(old_node, '.pio', 'build', 'sim', EXE), node_tag)
