@@ -21,7 +21,10 @@ void fingerprint(const uint8_t key[S2O_X25519_LEN], char out[FINGERPRINT_SIZE]);
 // The screen holds 14 characters a line, so a fingerprint goes on two: its first two groups, then the rest.
 void showFingerprint(const char* big, const char fingerprint[FINGERPRINT_SIZE]);
 void forgetHub();
-void rememberChannel(uint8_t channel);  // the hub moved to another channel
+// The hub found again after its channel search: its channel, and its address, which changes when its board is replaced
+// and restored from a backup with the same keys. Only from helloRound's answer, signed with this node's key, so nothing
+// but the hub it paired with can move it.
+void rememberHub(uint8_t channel, const uint8_t mac[6]);
 // Says hello on each channel in turn and returns the first good answer: from the hub it paired with, when paired, signed
 // with their key; or, while pairing, any hub's, waiting or paired.
 bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_LEN], uint8_t key[S2O_NODE_KEY_LEN], uint8_t from[6]);

@@ -113,10 +113,12 @@ class Board : public NwBoard {
             if (confirms(h, r, out)) return true;
         }
       }
-      // No confirmation: the router may have moved the hub to another channel.
+      // No confirmation: the router may have moved the hub to another channel, or the hub be a new board restored from
+      // a backup, with the same keys and another address. Sent to the old one, a report would never reach it.
       uint8_t state, channel, hubPublic[S2O_X25519_LEN], key[S2O_NODE_KEY_LEN], from[6];
       if (round || !helloRound(state, channel, hubPublic, key, from)) break;
-      rememberChannel(channel);
+      rememberHub(channel, from);
+      addPeer(pairing().hubMac);
     }
     return false;
   }
