@@ -13,8 +13,6 @@ The hub's password is read from HUB_PASSWORD, or else the hub's secrets.h given 
 and never printed. Exits 1 if anything is wrong. .github/workflows/node.yml runs it on the PC beside the hub.
 """
 import argparse
-import base64
-import http.client
 import json
 import os
 import re
@@ -23,6 +21,7 @@ import sys
 import time
 
 import serial
+from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV, CHIP, HUB_CHIP = 'esp32dev', 'esp32', 'ESP32'  # PlatformIO's environment, esptool's chip, the hub's name for it
@@ -49,15 +48,11 @@ def password(secrets):
 
 
 def espnow(host, secret):
-    c = http.client.HTTPConnection(host, 80, timeout=15)
-    c.request('GET', '/api/espnow', headers={'Authorization': 'Basic ' + base64.b64encode(f'admin:{secret}'.encode()).decode()})
-    r = c.getresponse()
-    data = r.read()
-    c.close()
-    if r.status == 401:
+    status, _, data = send(host, 80, 'GET', '/api/espnow', DigestLogin('admin', secret), timeout=15)
+    if status == 401:
         fail('the hub refused the password')
-    if r.status != 200:
-        fail(f'the hub answered {r.status} for /api/espnow')
+    if status != 200:
+        fail(f"the hub answered {status} for /api/espnow")
     return json.loads(data)
 
 

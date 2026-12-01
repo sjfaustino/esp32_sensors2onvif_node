@@ -16,7 +16,8 @@ hub answer sent in Long Range is taken as not heard by firmware from before the 
 hub build without the PC build's last-mode command cannot say which mode it answered in: the Long Range part of the
 third check is then skipped, and says so, rather than passed unseen.
 """
-import base64, http.client, json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
+from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HUB = os.path.join(HERE, 'hub')
@@ -29,10 +30,10 @@ failures = []
 
 
 def api(method, path, body=None):
-    c = http.client.HTTPConnection('127.0.0.1', WEB, timeout=10)
-    c.request(method, path, body, {'Authorization': 'Basic ' + base64.b64encode(f'admin:{PASSWORD}'.encode()).decode()})
-    r = c.getresponse()
-    return r.status, r.read()
+    """With the hub's own login, as its pages log in: Digest, or Basic from a hub from before Digest. A login of its own
+    for each request, as the hub here may be another release from one request to the next."""
+    status, _, data = send('127.0.0.1', WEB, method, path, DigestLogin('admin', PASSWORD), body, timeout=10)
+    return status, data
 
 
 def node_row():
@@ -163,13 +164,13 @@ def going_back(new_sim, old_sim, old_tag):
                 """Sends the report as a node's wake does, up to SEND_TRIES times; the confirmation it took, or None."""
                 hub.ask('end-alerts', 'done end-alerts')
                 report = sim.ask(f'report 1 1 {counter} 0 {fresh}').split()[1]
-                for send in range(1, SEND_TRIES + 1):
+                for tries in range(1, SEND_TRIES + 1):
                     answer, mode = radio(report)
                     if not answer or (mode == 'lr' and not hears_long_range):
                         continue
                     got = sim.ask(f'confirm 1 1 {counter} {answer}').split()
                     if got[0] == 'ok':
-                        return got, send
+                        return got, tries
                 return None, SEND_TRIES
 
             got, _ = confirmed(node, 1, 0, True)

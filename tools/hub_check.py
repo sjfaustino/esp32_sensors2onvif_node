@@ -8,7 +8,8 @@ hub's PC build (env host in the hub's project), with this script carrying the me
 It pairs the node, sends a sealed alert, checks the hub's confirmation and what comes with it, the way a node on the
 board does, sends its info, and fetches this project's own C6 firmware through the hub, as an update would. Build the
 esp32c6 environment first for that last part; without it, that part is skipped."""
-import base64, http.client, json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
+from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HUB_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'hub')
@@ -27,10 +28,10 @@ def check(name, ok, detail=''):
 
 
 def api(method, path, body=None):
-    c = http.client.HTTPConnection('127.0.0.1', WEB, timeout=10)
-    c.request(method, path, body, {'Authorization': 'Basic ' + base64.b64encode(f'admin:{PASSWORD}'.encode()).decode()})
-    r = c.getresponse()
-    return r.status, r.read()
+    """With the hub's own login, as its pages log in: Digest, or Basic from a hub from before Digest. A login of its own
+    for each request, as the hub here may be another release from one request to the next."""
+    status, _, data = send('127.0.0.1', WEB, method, path, DigestLogin('admin', PASSWORD), body, timeout=10)
+    return status, data
 
 
 class Program:

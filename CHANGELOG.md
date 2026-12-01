@@ -14,6 +14,8 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ### Changed
 
+- The tools log in to the hub as its pages do, with HTTP Digest, from the hub release that takes nothing else, and with
+  Basic only to a hub from before it that offers no Digest: `tools/hub_login.py`, a copy of the hub's.
 - CI checks the node against the releases before, of itself and of the hub, as the field mixes them, and a node going
   back to its release before with its pairing, as an undone update leaves it: `tools/versions_check.py`. It found that
   such a node, back from 0.6.0 to 0.5.0, was never heard again by the hub's 0.10.0, which kept answering it in forms

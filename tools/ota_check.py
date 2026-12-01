@@ -19,8 +19,6 @@ The hub's password is read as tools/hw_check.py reads it, and never printed. Exi
 .github/workflows/release.yml runs it on the PC beside the hub before it publishes a release.
 """
 import argparse
-import base64
-import http.client
 import json
 import os
 import re
@@ -30,6 +28,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hw_check import CHIP, HUB_CHIP, OTADATA, espnow, fail, password, restart_and_read  # noqa: E402
+from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 UPDATED_WITHIN = 300  # seconds: the node's report, then about a minute for 1 MB, a restart, and its first report
 HEARD_WITHIN = 90
@@ -44,17 +43,17 @@ def version_of(image):
 
 
 def call(host, secret, method, url, body=None):
-    c = http.client.HTTPConnection(host, 80, timeout=120)
-    headers = {'Authorization': 'Basic ' + base64.b64encode(f'admin:{secret}'.encode()).decode()}
-    if body is not None:
-        headers['Content-Length'] = str(len(body))
-        if isinstance(body, str):
-            headers['Content-Type'] = 'application/x-www-form-urlencoded'
-    c.request(method, url, body, headers)
-    r = c.getresponse()
-    data = r.read()
-    c.close()
-    return r.status, data
+    headers = {}
+    if isinstance(body, str):
+        headers['Content-Type'] = 'application/x-www-form-urlencoded'
+    login = _logins.setdefault((host, secret), DigestLogin('admin', secret))
+    if body is not None and len(body) > 4096 and not login.ready():  # a firmware file is not sent only to be refused
+        login.prime(host, 80, 120)
+    status, _, data = send(host, 80, method, url, login, body, headers, timeout=120)
+    return status, data
+
+
+_logins = {}  # one login to the hub for the whole check: tools/hub_login.py
 
 
 def offered(host, secret):
