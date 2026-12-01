@@ -21,7 +21,7 @@ import sys
 import time
 
 import serial
-from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
+from hub_login import DigestLogin, hub_password, send  # noqa: E402  (beside this file)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV, CHIP, HUB_CHIP = 'esp32dev', 'esp32', 'ESP32'  # PlatformIO's environment, esptool's chip, the hub's name for it
@@ -34,17 +34,10 @@ def fail(text):
 
 
 def password(secrets):
-    if os.environ.get('HUB_PASSWORD'):
-        return os.environ['HUB_PASSWORD']
     try:
-        text = open(secrets, encoding='utf-8').read()
-    except (OSError, TypeError):
-        fail('no HUB_PASSWORD, and no secrets.h to read it from (--secrets)')
-    for name in ('WEB_PASSWORD', 'SETUP_AP_PASSWORD'):
-        m = re.search(r'^\s*#define\s+' + name + r'\s+"([^"]*)"', text, re.M)
-        if m and m.group(1):
-            return m.group(1)
-    fail('no password in HUB_PASSWORD or ' + secrets)
+        return hub_password(secrets)
+    except ValueError as e:
+        fail(str(e))
 
 
 def espnow(host, secret):

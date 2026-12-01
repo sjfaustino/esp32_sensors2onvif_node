@@ -15,6 +15,22 @@ import re
 import threading
 
 
+def hub_password(secrets):
+    """The hub password: HUB_PASSWORD, or else the web password in the hub's include/secrets.h at secrets, or the setup
+    one a hub starts with. Raises ValueError saying what is missing."""
+    if os.environ.get('HUB_PASSWORD'):
+        return os.environ['HUB_PASSWORD']
+    try:
+        text = open(secrets, encoding='utf-8').read()
+    except (OSError, TypeError):
+        raise ValueError(f'no HUB_PASSWORD, and no secrets.h to read it from ({secrets})')
+    for name in ('WEB_PASSWORD', 'SETUP_AP_PASSWORD'):
+        m = re.search(r'^\s*#define\s+' + name + r'\s+"([^"]*)"', text, re.M)
+        if m and m.group(1):
+            return m.group(1)
+    raise ValueError(f'no password in HUB_PASSWORD or {secrets}')
+
+
 def _md5(text):
     return hashlib.md5(text.encode()).hexdigest()
 
