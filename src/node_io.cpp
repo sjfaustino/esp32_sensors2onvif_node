@@ -10,6 +10,7 @@
 #endif
 #include "node_hardware.h"
 #include "node_hw.h"
+#include "node_radio.h"
 #include "node_wake.h"
 
 Input INPUTS[NW_MAX_INPUTS];
@@ -19,10 +20,11 @@ void ioBegin() {
   // A tamper switch goes high when opened; on a classic ESP32, which wakes on all its pins one way, the hardware
   // settings allow one only with a sensor whose output goes high too (s2oHardwareValid).
   const S2oHardware& hw = hardware();
-  INPUTS[0] = {hw.sensorPin, npSensorProfile(hw.sensor).activeHigh, NP_SENSOR_INPUT};
+  INPUTS[0] = {hw.sensorPin, npSensorProfile(hw.sensor).activeHigh, NP_SENSOR_INPUT, npSensorProfile(hw.sensor).radioBlind};
   INPUT_COUNT = 1;
-  if (hw.tamperPin != S2O_PIN_NONE) INPUTS[INPUT_COUNT++] = {hw.tamperPin, true, NP_TAMPER_INPUT};
-  if (hw.sensor2 != S2O_SENSOR_NONE) INPUTS[INPUT_COUNT++] = {hw.sensor2Pin, npSensorProfile(hw.sensor2).activeHigh, NP_SENSOR2_INPUT};
+  if (hw.tamperPin != S2O_PIN_NONE) INPUTS[INPUT_COUNT++] = {hw.tamperPin, true, NP_TAMPER_INPUT, false};
+  if (hw.sensor2 != S2O_SENSOR_NONE)
+    INPUTS[INPUT_COUNT++] = {hw.sensor2Pin, npSensorProfile(hw.sensor2).activeHigh, NP_SENSOR2_INPUT, npSensorProfile(hw.sensor2).radioBlind};
   for (int i = 0; i < INPUT_COUNT; i++) {
 #if !SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
     gpio_hold_dis((gpio_num_t)INPUTS[i].pin);  // held through the sleep before; free again
@@ -116,7 +118,10 @@ void blink(uint8_t r, uint8_t g, int times, int onMs, int offMs) {
 
 // ---- the inputs ----
 
-bool inputOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }
+static bool levelOn(const Input& in) { return digitalRead(in.pin) == (in.activeHigh ? HIGH : LOW); }
+// Doubted just after the node sent, for a sensor its radio can set off: read as off, and checked again once settled.
+static bool doubted(const Input& in) { return in.radioBlind && npOwnSend(usSinceSend()); }
+bool inputOn(const Input& in) { return levelOn(in) && !doubted(in); }
 
 // Pulses too short to still be on when the wake reads the inputs: the pin that woke the chip, and any input that came on
 // while it was awake, one bit per input. Kept through sleep in firedKept, for a pulse after the wake had read them.
@@ -151,7 +156,7 @@ void watchInputs(bool firstStart) {
   uint32_t fired = firstStart ? 0 : firedKept;
   firedKept = 0;
   for (int i = 0; i < INPUT_COUNT; i++) {
-    if (woke & (1ULL << INPUTS[i].pin)) fired |= 1u << i;
+    if ((woke & (1ULL << INPUTS[i].pin)) && !doubted(INPUTS[i])) fired |= 1u << i;  // a doubted one is checked as it settles
     attachInterruptArg(INPUTS[i].pin, onInputEdge, (void*)(uintptr_t)i, INPUTS[i].activeHigh ? RISING : FALLING);
   }
   portENTER_CRITICAL(&firedLock);
@@ -181,6 +186,15 @@ void keepFiredForNextWake() {
 
 void sleepMs(uint64_t ms, bool wakeOnInputs) {
   for (int i = 0; i < INPUT_COUNT; i++) detachInterrupt(INPUTS[i].pin);
+  // A sensor the node's own radio can set off, on or pulsed since it sent: not reported, but checked again once settled,
+  // NP_SETTLE_MS on, whatever else the node waits for; meanwhile it is not what wakes the chip.
+  bool settle = false;
+  for (int i = 0; wakeOnInputs && i < INPUT_COUNT; i++)
+    if (doubted(INPUTS[i]) && (levelOn(INPUTS[i]) || (firedMask & (1u << i)))) {
+      firedMask = firedMask & ~(1u << i);
+      settle = true;
+    }
+  if (settle && (ms == 0 || ms > NP_SETTLE_MS)) ms = NP_SETTLE_MS;
   // A pulse caught since the wake read the inputs: kept, and the node wakes again at once to report it.
   if (wakeOnInputs && firedMask) {
     firedKept = firedMask;
@@ -190,7 +204,7 @@ void sleepMs(uint64_t ms, bool wakeOnInputs) {
   uint64_t mask = 0, high = 0;
   for (int i = 0; i < INPUT_COUNT; i++) {
     const Input& in = INPUTS[i];
-    if (!wakeOnInputs || inputOn(in)) continue;
+    if (!wakeOnInputs || levelOn(in)) continue;  // already on: it cannot wake the chip by going on
     mask |= 1ULL << in.pin;
     if (in.activeHigh) high |= 1ULL << in.pin;
   }

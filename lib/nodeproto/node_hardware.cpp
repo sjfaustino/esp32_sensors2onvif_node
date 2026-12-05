@@ -3,13 +3,13 @@
 NpSensorProfile npSensorProfile(uint8_t kind) {
   switch (kind) {
     // OUT goes high (3.3 V) for about 2 s after each movement, longer while movement goes on.
-    case S2O_SENSOR_RCWL0516: return {"RCWL-0516", true, 5};
+    case S2O_SENSOR_RCWL0516: return {"RCWL-0516", true, 5, true};
     // OUT goes high while it sees warm bodies move; it needs about a minute after power-up to settle.
-    case S2O_SENSOR_HC_SR501: return {"HC-SR501", true, 60};
+    case S2O_SENSOR_HC_SR501: return {"HC-SR501", true, 60, false};
     // OUT goes high while it detects a person, moving or still.
-    case S2O_SENSOR_LD2410: return {"LD2410", true, 2};
-    case S2O_SENSOR_GENERIC_LOW: return {"generic, active low", false, 0};
-    default: return {"generic, active high", true, 0};
+    case S2O_SENSOR_LD2410: return {"LD2410", true, 2, false};
+    case S2O_SENSOR_GENERIC_LOW: return {"generic, active low", false, 0, false};
+    default: return {"generic, active high", true, 0, false};
   }
 }
 

@@ -9,7 +9,8 @@
 struct Input {
   int pin;
   bool activeHigh;
-  uint8_t number;  // as the hub lists it
+  uint8_t number;   // as the hub lists it
+  bool radioBlind;  // the node's own radio can set it off: NpSensorProfile
 };
 extern Input INPUTS[NW_MAX_INPUTS];
 extern int INPUT_COUNT;

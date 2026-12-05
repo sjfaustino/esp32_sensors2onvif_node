@@ -47,8 +47,18 @@ int heardRssi() { return lastRssi; }
 static std::atomic<bool> sentDone{false};
 static void onSent(const esp_now_send_info_t*, esp_now_send_status_t) { sentDone.store(true, std::memory_order_release); }
 
+RTC_DATA_ATTR static long long lastSendUs = -1;  // through deep sleep, by the RTC clock gettimeofday reads
+static long long nowUs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (long long)tv.tv_sec * 1000000 + tv.tv_usec;
+}
+void noteSent() { lastSendUs = nowUs(); }
+long long usSinceSend() { return lastSendUs < 0 ? -1 : nowUs() - lastSendUs; }
+
 void sendAndWait(const uint8_t mac[6], const uint8_t* data, int len) {
   sentDone.store(false, std::memory_order_relaxed);
+  noteSent();
   if (esp_now_send(mac, data, len) != ESP_OK) return;
   uint32_t start = millis();
   while (!sentDone.load(std::memory_order_acquire) && millis() - start < SENT_WAIT_MS) delay(1);

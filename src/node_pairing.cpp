@@ -1,5 +1,6 @@
 #include <Arduino.h>
 
+#include "node_radio.h"
 #include "node_pairing.h"
 #include <Preferences.h>
 #include <bootloader_random.h>
@@ -85,6 +86,7 @@ bool helloRound(uint8_t& state, uint8_t& channel, uint8_t hubPublic[S2O_X25519_L
   for (uint8_t ch = 1; ch <= 13; ch++) {
     setChannel(ch);
     clearHeard();
+    noteSent();
     esp_now_send(BROADCAST, hello, sizeof(hello));
     static Heard h;  // too big for the stack; the loop alone uses it
     if (!takeHeard(ANSWER_WAIT_MS, h) || !readAnswer(h, state, channel, hubPublic, key)) continue;

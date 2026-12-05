@@ -168,6 +168,7 @@ void updateFirmware(NwKept& k) {
     else
       s2oAsk(nodeKey(), ownMac(), update.image(), at, ask);
     clearHeard();
+    noteSent();
     esp_now_send(hub.hubMac, ask, big ? S2O_ASK_BIG_LEN : S2O_ASK_LEN);
     bool progress = false;
     int parts = 0;

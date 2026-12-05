@@ -22,11 +22,18 @@ struct NpSensorProfile {
   const char* name;  // as the hub's pages show the node's sensor
   bool activeHigh;   // its output goes high while it detects; else low
   uint16_t warmupS;  // seconds after power-up while its output means nothing
+  bool radioBlind;   // the node's own radio can set it off, as an RCWL-0516's: see npOwnSend
 };
 NpSensorProfile npSensorProfile(uint8_t kind);  // S2oSensorKind; an unknown one reads as a generic, active high
 // Whether the wait after power-up for the sensor to settle is over: its time is up, or the tamper switch opened, which
 // means something at once, whatever the sensor says. Someone who cuts a node's power and puts it back must not get the
 // sensor's warmup, up to a minute, to open the node unreported.
+// A pulse from a sensor the node's own radio can set off, within NP_OWN_SEND_MS of the node sending: not trusted, as it
+// may be the node's own message. The node sleeps NP_SETTLE_MS on a timer instead, and reports the sensor then only if
+// its output is still on, as it stays while something keeps moving; an RCWL-0516's drops about 2 s after its last
+// trigger. Without it, a radar next to the board fires on every report the node sends, an alert every few seconds.
+const uint32_t NP_OWN_SEND_MS = 3000, NP_SETTLE_MS = 3000;
+inline bool npOwnSend(long long usSinceSend) { return usSinceSend >= 0 && usSinceSend < (long long)NP_OWN_SEND_MS * 1000; }
 inline bool npSettled(uint32_t elapsedMs, uint16_t warmupS, bool tamperOpened) { return tamperOpened || elapsedMs >= (uint32_t)warmupS * 1000u; }
 
 // A battery read through a divider of two equal resistors, so the pin sees half its voltage. Below stopMv the node sends a

@@ -22,3 +22,6 @@ bool takeHeard(uint32_t ms, Heard& out);  // waits up to ms for the next message
 int heardRssi();                          // of the last message taken
 // For a message the node does not wait an answer for: until the radio says it is out, so the node can sleep after it.
 void sendAndWait(const uint8_t mac[6], const uint8_t* data, int len);
+// Each message the node sends: noted, by the clock that runs through deep sleep, for a sensor its radio can set off.
+void noteSent();
+long long usSinceSend();  // since the last, or -1 before any

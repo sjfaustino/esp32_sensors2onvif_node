@@ -105,6 +105,7 @@ class Board : public NwBoard {
         rpSendMode(pairing().hubMac, sentLr_);
         for (int i = 0; i < SEND_TRIES; i++) {
           clearHeard();
+          noteSent();
           esp_now_send(pairing().hubMac, message, len);
           sends_++;
           uint32_t start = ::millis(), left;
@@ -213,6 +214,7 @@ class Board : public NwBoard {
     addPeer(pairing().hubMac);
     for (int i = 0; i < SEND_TRIES; i++) {
       clearHeard();
+      noteSent();
       esp_now_send(pairing().hubMac, ask, sizeof(ask));
       uint32_t start = ::millis(), left;
       static Heard h;  // too big for the stack; the loop alone uses it

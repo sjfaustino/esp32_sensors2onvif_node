@@ -720,6 +720,13 @@ static void each_sensor_and_battery_is_known_and_settings_are_checked() {
   TEST_ASSERT_EQUAL(NP_PULL_UP, npInputPull(NP_TAMPER_INPUT, true));
   TEST_ASSERT_FALSE(npSensorProfile(S2O_SENSOR_GENERIC_LOW).activeHigh);
   TEST_ASSERT_TRUE(npSensorProfile(99).activeHigh);  // unknown: generic, active high
+  // Only the RCWL-0516 is set off by the node's own radio; a pulse within 3 s of the node sending is doubted.
+  TEST_ASSERT_TRUE(npSensorProfile(S2O_SENSOR_RCWL0516).radioBlind);
+  TEST_ASSERT_FALSE(npSensorProfile(S2O_SENSOR_HC_SR501).radioBlind || npSensorProfile(S2O_SENSOR_LD2410).radioBlind ||
+                    npSensorProfile(99).radioBlind);
+  TEST_ASSERT_FALSE(npOwnSend(-1));  // nothing sent yet
+  TEST_ASSERT_TRUE(npOwnSend(0) && npOwnSend(2999999));
+  TEST_ASSERT_FALSE(npOwnSend(3000000));
   TEST_ASSERT_EQUAL(4200, npCell(S2O_CELL_LITHIUM).fullMv);
   TEST_ASSERT_EQUAL(3400, npCell(S2O_CELL_LIFEPO4).fullMv);
   S2oHardware runs, offered;
