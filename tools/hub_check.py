@@ -164,8 +164,11 @@ def main():
             radio(node.ask(f'info 21600 1 HC-SR501 sim {fresh[0]} extras solar').split()[1])
             row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
             solar = row.get('solar') or {}
-            check("the hub takes the node's charging and battery voltage", row.get('takesSolar') is True and solar.get('charge') == 'charging'
-                  and solar.get('mv') == 3920, row)
+            if 'takesSolar' not in row:  # a hub from before the solar forecast, as versions_check runs against
+                print("SKIP the hub takes the node's charging and battery voltage: this hub is from before solar")
+            else:
+                check("the hub takes the node's charging and battery voltage", row.get('takesSolar') is True and solar.get('charge') == 'charging'
+                      and solar.get('mv') == 3920, row)
 
             # An update: this project's own C6 firmware, put on the hub, fetched by the node part by part.
             if not os.path.exists(C6_FIRMWARE):
