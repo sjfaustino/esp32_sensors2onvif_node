@@ -10,7 +10,8 @@
 #
 # Before anything is published, the test node beside the real hub, put back on the release before, takes the new one
 # over the air, as nodes in the field will, and must come back running it (tools/ota_check.py): a release whose update
-# fails, or does not start, is never published.
+# fails, or does not start, is never published. With no board on the PC's USB, the paired node named by the repository's
+# PILOT_NODE variable takes it instead, over the network alone, as the hub's pilot for that release.
 name: Release
 
 on:
@@ -115,7 +116,7 @@ jobs:
   over-the-air:
     needs: release
     runs-on: [self-hosted, node]
-    timeout-minutes: 30
+    timeout-minutes: 60  # a node far off reports every 10 min
     permissions:
       contents: read  # the release before, to put back on the node; nothing here writes
     concurrency:
@@ -146,7 +147,15 @@ jobs:
         run: |
           $new = Get-ChildItem out\*-esp32dev.bin | Select-Object -First 1
           $previous = Get-ChildItem previous\*-esp32dev.bin | Select-Object -First 1
-          py tools/ota_check.py $env:NODE_PORT $env:HUB_HOST $new.FullName $previous.FullName --secrets $env:HUB_SECRETS
+          $pilot = '${{ vars.PILOT_NODE }}'
+          if ([System.IO.Ports.SerialPort]::GetPortNames() -contains $env:NODE_PORT) {
+            py tools/ota_check.py $env:NODE_PORT $env:HUB_HOST $new.FullName $previous.FullName --secrets $env:HUB_SECRETS
+          } elseif ($pilot) {
+            Write-Output "no board on $env:NODE_PORT: $pilot takes it over the network"
+            py tools/ota_check.py - $env:HUB_HOST $new.FullName $previous.FullName --node $pilot --secrets $env:HUB_SECRETS
+          } else {
+            throw "no board on $env:NODE_PORT, and no PILOT_NODE to take the release instead"
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   publish:

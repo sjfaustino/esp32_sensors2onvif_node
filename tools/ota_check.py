@@ -15,6 +15,17 @@ NEW.bin and PREVIOUS.bin are signed node firmware for the classic ESP32, as rele
    and kept it;
 4. takes the new release off the hub again, whatever happened, so the hub offers nothing it was not asked to.
 
+Without a test node on USB, a paired node the hub can reach over the air can stand in for it, given by its address
+and with - for the port:
+
+    py tools/ota_check.py - 192.168.1.236 NEW.bin PREVIOUS.bin --node A4-F0-0F-66-71-C0 --secrets ...
+
+It is not put back on the release before, as no cable reaches it: it must run an older version than the new one, and
+have reported within the last REMOTE_HEARD seconds. The new release goes on the hub as before, with that node as its
+pilot, so no other node is offered it until it has run it for a day; the check waits up to REMOTE_UPDATED_WITHIN for
+the node's next report, its fetch and its restart, and takes the file off the hub again whatever happened. A node
+running it then keeps it: it is how the node gets the release.
+
 The hub's password is read as tools/hw_check.py reads it, and never printed. Exits 1 if anything is wrong.
 .github/workflows/release.yml runs it on the PC beside the hub before it publishes a release.
 """
@@ -32,6 +43,8 @@ from hub_login import DigestLogin, send  # noqa: E402  (beside this file)
 
 UPDATED_WITHIN = 300  # seconds: the node's report, then about a minute for 1 MB, a restart, and its first report
 HEARD_WITHIN = 90
+REMOTE_HEARD = 30 * 60  # seconds: a node far off reports every 10 min, or sooner when its sensor fires
+REMOTE_UPDATED_WITHIN = 45 * 60  # its next report or two, and a slower fetch at the edge of its range
 MARK = b'sensors2onvif-node-version='
 
 
@@ -60,15 +73,63 @@ def offered(host, secret):
     return [f for f in espnow(host, secret).get('nodeFirmware', []) if f.get('name') == HUB_CHIP]
 
 
-def node_runs(host, secret, version, since, within):
-    """The hub's row for the node once it lists it running version, from a report since then; None if not in time."""
+def node_runs(host, secret, version, since, within, node=None, every=5):
+    """The hub's row for the node once it lists it running version, from a report since then; None if not in time.
+    node, as A4-F0-0F-66-71-C0, for that node alone."""
     end = time.time() + within
     while time.time() < end:
         for n in espnow(host, secret)['nodes']:
+            if node and n.get('node', '').upper() != node:
+                continue
             if n.get('chip') == HUB_CHIP and n.get('version') == version and n.get('ago') is not None and n['ago'] <= time.time() - since + 2:
                 return n
-        time.sleep(5)
+        time.sleep(every)
     return None
+
+
+def take_off(host, secret, number, version):
+    status = call(host, secret, 'POST', '/api/node-firmware/delete', f'chip={number}')[0]
+    if status != 200 or offered(host, secret):
+        fail(f"could not take {version} off the hub's Node firmware ({status}): remove it by hand")
+    print('ok    and the hub offers it no more')
+
+
+def over_network(args, secret, new, new_version):
+    """A paired node far off, given by its address, takes the new release as the hub's pilot."""
+    node = args.node.upper().replace(':', '-')
+    rows = [n for n in espnow(args.hub, secret)['nodes'] if n.get('node', '').upper() == node]
+    if not rows:
+        fail(f'the hub has no node {node}')
+    row = rows[0]
+    if row.get('chip') != HUB_CHIP:
+        fail(f"{node} is not a {HUB_CHIP} node: {row.get('chip')}")
+    if row.get('version') == new_version:
+        fail(f'{node} runs {new_version} already')
+    if row.get('ago') is None or row['ago'] > REMOTE_HEARD:
+        fail(f"{node} was not heard in the last {REMOTE_HEARD // 60} min (last {row.get('ago')} s ago)")
+    print(f"ok    {node} runs {row.get('version')}, heard {row['ago']} s ago, at {row.get('rssi')} dBm")
+    number = None
+    try:
+        status, said = call(args.hub, secret, 'PUT', '/api/node-firmware', new)
+        if status != 200:
+            fail(f'the hub refused {new_version}: {status} {said[:200]!r}')
+        number = next((f['chip'] for f in offered(args.hub, secret)), None)
+        status, said = call(args.hub, secret, 'POST', '/api/node-firmware/pilot', f'chip={number}&mac={node}')
+        if status != 200:
+            fail(f'the hub would not make {node} the pilot: {status} {said[:200]!r}')
+        print(f'ok    the hub took {new_version} for {HUB_CHIP} nodes, {node} alone first')
+        started = time.time()
+        row = node_runs(args.hub, secret, new_version, started, REMOTE_UPDATED_WITHIN, node, every=30)
+        if not row:
+            rows = [n for n in espnow(args.hub, secret)['nodes'] if n.get('node', '').upper() == node]
+            fail(f'{node} did not come back running {new_version} within {REMOTE_UPDATED_WITHIN // 60} min: '
+                 + json.dumps([{k: n.get(k) for k in ('node', 'version', 'update', 'ago')} for n in rows]))
+        print(f"ok    {node} fetched {new_version} over the air, kept it, and reached the hub with it, "
+              f"{time.time() - started:.0f} s after the hub offered it, at {row.get('rssi')} dBm")
+    finally:
+        if number is not None:
+            take_off(args.hub, secret, number, new_version)
+    print('all good')
 
 
 def main():
@@ -78,6 +139,7 @@ def main():
     parser.add_argument('new')
     parser.add_argument('previous')
     parser.add_argument('--secrets', help="the hub's include/secrets.h, for its password")
+    parser.add_argument('--node', help='a paired node to update over the network instead, such as A4-F0-0F-66-71-C0; port -')
     args = parser.parse_args()
     secret = password(args.secrets)
     new, previous = open(args.new, 'rb').read(), open(args.previous, 'rb').read()
@@ -86,6 +148,8 @@ def main():
         fail(f'both files are {new_version}')
     if offered(args.hub, secret):
         fail(f"the hub already offers {HUB_CHIP} nodes firmware: remove it from the hub's Node firmware first")
+    if args.node:
+        return over_network(args, secret, new, new_version)
 
     # The previous release, as a node in the field runs it. Only the program: its pairing and settings stay.
     print(f'writing {previous_version}, the release before, to the node on {args.port}')
@@ -121,10 +185,7 @@ def main():
               f"{time.time() - started:.0f} s after its restart, at {row.get('rssi')} dBm")
     finally:
         if number is not None:
-            status = call(args.hub, secret, 'POST', '/api/node-firmware/delete', f'chip={number}')[0]
-            if status != 200 or offered(args.hub, secret):
-                fail(f"could not take {new_version} off the hub's Node firmware ({status}): remove it by hand")
-            print('ok    and the hub offers it no more')
+            take_off(args.hub, secret, number, new_version)
     print('all good')
 
 

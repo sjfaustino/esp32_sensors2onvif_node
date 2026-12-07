@@ -5,6 +5,11 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+It speaks to the hub's 0.6.0 or later, as 0.6.0 does. The solar charger's readings need a hub with the solar forecast,
+on the hub's main from 2026-12-07; a hub from before ignores them.
+
 ### Added
 
 - **A solar charger read**: wired to a charger's CHRG and DONE outputs, such as a CN3791's, and if you like to the
@@ -14,6 +19,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ### Fixed
 
+- A radar such as the RCWL-0516 set off by the node's own radio, a few centimetres from its antenna, kept an alert
+  going every few seconds: each report the radar fired set it off again. The node now checks such a radar again once
+  its own sending has settled, and reports it only if it is still on.
 - A node kept sending to its hub's old address after the hub's board was replaced and restored from a backup, with the
   same keys and another address: it found the new board in its channel search, signed with its key, but took only its
   channel, so no report reached it again until the node was paired anew, the very thing the hub's full backup is for.
@@ -28,6 +36,9 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
   such a node, back from 0.6.0 to 0.5.0, was never heard again by the hub's 0.10.0, which kept answering it in forms
   only 0.6.0 takes: the longer confirmation, fixed in the hub's 0.10.1, and Long Range, fixed after it. The hub here
   is now one with both fixes.
+- The release's over-the-air check can use a paired node far off when no test node is on the PC's USB: the repository's
+  `PILOT_NODE` names it, the hub offers it the release as that release's pilot, and the release is published once the
+  node runs it (`tools/ota_check.py --node`).
 - `tools/versions_check.py` says SKIP for whether the hub's answers went in a mode the older firmware hears, when the
   hub's PC build cannot say which mode it used, rather than passing what it could not see; removes the worktrees of
   releases it no longer checks against; and with `--hub-here-only` runs only the checks of the hub here, as the hub's
