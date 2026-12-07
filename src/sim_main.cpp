@@ -115,6 +115,11 @@ int main() {
       info.hasHardware = true;
       info.hardware = hw;
       info.hasExtras = info.hasFresh && strstr(line, " extras") != nullptr;
+      info.takesSolar = info.hasExtras && strstr(line, " solar") != nullptr;  // charging, its battery at 3.92 V
+      if (info.takesSolar) {
+        info.millivolts = 3920;
+        info.charge = S2O_CHARGE_ON;
+      }
       info.longRange = strstr(line, " lr") != nullptr;
       uint8_t body[S2O_INFO_MAX], m[S2O_SEALED_EXTRA + S2O_INFO_MAX];
       int len = s2oSeal(nodeKey, mac, number++, body, s2oInfoBody(info, body), false, m);
@@ -146,7 +151,8 @@ int main() {
       size_t n;
       S2oHardware offered;
       const char* why = nullptr;
-      if (!parseHex(a, d, sizeof(d), n) || (n != (size_t)S2O_HARDWARE_LEN && n != (size_t)S2O_HARDWARE_LEN_MORE) ||
+      if (!parseHex(a, d, sizeof(d), n) ||
+          (n != (size_t)S2O_HARDWARE_LEN && n != (size_t)S2O_HARDWARE_LEN_MORE && n != (size_t)S2O_HARDWARE_LEN_SOLAR) ||
           !s2oSignatureOk(nodeKey, mac, d, (int)n) || !s2oReadHardware(d, (int)n - S2O_SIG_LEN, offered))
         printf("bad\n");
       else if (!npTakeHardware(hw, offered, S2O_CHIP_ESP32C6, 1ULL << 8 | 1ULL << 9, &why))  // a C6 DevKit's LED and BOOT button

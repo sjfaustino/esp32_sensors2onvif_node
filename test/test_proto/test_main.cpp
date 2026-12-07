@@ -149,7 +149,12 @@ static void report_and_confirmation_with_what_the_hub_sends() {
   c[len - 1] ^= 1;
   TEST_ASSERT_FALSE(s2oSignatureOk(key22, MAC, c, len));
   // The same, sealed by the hub, as it answers a sealed report.
-  len = (int)bytes("070700a15e791f9dcc4d314124efe7352aa91029b54828a3d6456a2df02b24ad5328da7b90069c", c);
+  c[len - 1] ^= 1;
+  uint8_t sealedMsg[S2O_SEALED_HEAD + S2O_CONFIRMATION_BODY_MAX + S2O_SEALED_TAG];
+  memcpy(body, c, S2O_CONFIRMATION_BODY);
+  len = s2oSeal(key22, MAC, 7, body, S2O_CONFIRMATION_BODY, true, sealedMsg);
+  memcpy(c, sealedMsg, (size_t)len);
+  TEST_ASSERT_EQUAL(S2O_SEALED_AEAD, c[0]);
   int n = s2oOpen(key22, MAC, c, len, true, body, sizeof(body));
   S2oForNode sealed;
   TEST_ASSERT_EQUAL(S2O_CONFIRMATION_BODY, n);
@@ -746,6 +751,32 @@ static void each_sensor_and_battery_is_known_and_settings_are_checked() {
   TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
 }
 
+// A solar charger's state from its CHRG and DONE outputs, low while so; and its pins, like any other, not the board's own.
+static void a_solar_charger_is_read_from_its_outputs() {
+  TEST_ASSERT_EQUAL(S2O_CHARGE_UNKNOWN, npCharge(false, false, false, false));
+  TEST_ASSERT_EQUAL(S2O_CHARGE_ON, npCharge(true, true, true, false));
+  TEST_ASSERT_EQUAL(S2O_CHARGE_FULL, npCharge(true, false, true, true));
+  TEST_ASSERT_EQUAL(S2O_CHARGE_OFF, npCharge(true, false, true, false));   // night, or a panel giving nothing
+  TEST_ASSERT_EQUAL(S2O_CHARGE_ON, npCharge(true, true, false, false));    // CHRG alone
+  TEST_ASSERT_EQUAL(S2O_CHARGE_FULL, npCharge(false, false, true, true));  // DONE alone
+  S2oHardware runs, offered;
+  runs.number = 3;
+  runs.sensorPin = 2;
+  offered = runs;
+  offered.number = 4;
+  offered.batteryPin = 3;
+  offered.cell = S2O_CELL_LITHIUM;
+  offered.chargePin = 14;
+  offered.fullPin = 15;
+  offered.panelPin = 4;
+  const char* why = nullptr;
+  TEST_ASSERT_TRUE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));
+  TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 1ULL << 15, &why));  // the board's own
+  offered.batteryPin = S2O_PIN_NONE;
+  offered.cell = S2O_CELL_NONE;
+  TEST_ASSERT_FALSE(npTakeHardware(runs, offered, S2O_CHIP_ESP32C6, 0, &why));  // no battery to charge
+}
+
 // After a power-up or reset, the LED says whether the hub heard the first report, alert or not: how to check a node
 // where it is mounted. Once, and not after a wake from sleep.
 static void a_reset_shows_whether_the_hub_heard_the_node() {
@@ -894,6 +925,7 @@ int main() {
   RUN_TEST(hardware_settings_from_the_hub_are_fetched_and_restarted_into);
   RUN_TEST(a_reset_shows_whether_the_hub_heard_the_node);
   RUN_TEST(each_sensor_and_battery_is_known_and_settings_are_checked);
+  RUN_TEST(a_solar_charger_is_read_from_its_outputs);
   runUpdateTests();
   return UNITY_END();
 }

@@ -65,6 +65,16 @@ fires matter most. Below 20% the node reports that it is alive three times less 
 3.2 V it stops watching and waits for a solar panel to bring the cell back to 3.4 V; the hub reports it silent meanwhile.
 A lithium cell must not be charged below 0 °C: outdoors, use a charger module that checks the temperature.
 
+### A solar panel
+
+A charger module such as the CN3791 (with a 6 V panel of 2 W or so, facing south and tilted at about your latitude)
+charges the cell from the panel. Its **CHRG** output goes low while it charges, and **DONE** once the cell is full:
+wire each straight to a free GPIO, and the node reads them with the chip's own pull-up. To tell night from a panel
+giving nothing, also wire the panel's + through a divider whose upper resistor is twice the lower, such as 200k over
+100k, to a pin that reads a voltage, as the battery's does. Choose the three pins under the node's **Hardware** on the
+hub's Sensors page; the hub then forecasts the battery from the sunshine where it is, and warns when the panel stops
+charging on sunny days, as a covered, broken or stolen one would.
+
 ## The case and where it goes
 
 ### A printable case

@@ -45,9 +45,9 @@ void loadHardware() {
   current = fromConfig();
   Preferences p;
   if (!hardwareSaved() || !p.begin("hardware", true)) return;  // never set: config.h's
-  uint8_t d[11];                                               // 9 from firmware before the second sensor
+  uint8_t d[14];                                               // 9 from firmware before the second sensor, 11 before solar
   size_t got = p.getBytes("hw", d, sizeof(d));
-  if (got == 9 || got == 11) {
+  if (got == 9 || got == 11 || got == 14) {
     S2oHardware saved;
     saved.number = d[0] | d[1] << 8 | d[2] << 16 | (uint32_t)d[3] << 24;
     saved.sensor = d[4];
@@ -55,9 +55,14 @@ void loadHardware() {
     saved.tamperPin = d[6];
     saved.batteryPin = d[7];
     saved.cell = d[8];
-    if (got == 11) {
+    if (got >= 11) {
       saved.sensor2 = d[9];
       saved.sensor2Pin = d[10];
+    }
+    if (got == 14) {
+      saved.chargePin = d[11];
+      saved.fullPin = d[12];
+      saved.panelPin = d[13];
     }
     // Checked again, so settings the node cannot run never leave it without its sensor.
     if (npHardwareFits(saved, CONFIG_IDF_FIRMWARE_CHIP_ID, boardPins(), nullptr)) current = saved;
@@ -68,7 +73,7 @@ void loadHardware() {
 const S2oHardware& hardware() { return current; }
 
 bool keepHardware(const S2oHardware& hw) {
-  uint8_t d[11] = {(uint8_t)hw.number,
+  uint8_t d[14] = {(uint8_t)hw.number,
                    (uint8_t)(hw.number >> 8),
                    (uint8_t)(hw.number >> 16),
                    (uint8_t)(hw.number >> 24),
@@ -78,7 +83,10 @@ bool keepHardware(const S2oHardware& hw) {
                    hw.batteryPin,
                    hw.cell,
                    hw.sensor2,
-                   hw.sensor2Pin};
+                   hw.sensor2Pin,
+                   hw.chargePin,
+                   hw.fullPin,
+                   hw.panelPin};
   Preferences p;
   if (!p.begin("hardware", false)) return false;
   bool ok = p.putBytes("hw", d, sizeof(d)) == sizeof(d);

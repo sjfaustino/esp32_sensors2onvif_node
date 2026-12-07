@@ -20,7 +20,7 @@ NpCell npCell(uint8_t cell) {
 
 bool npHardwareFits(const S2oHardware& hw, uint16_t chip, uint64_t boardPins, const char** why) {
   if (!s2oHardwareValid(hw, chip, why)) return false;
-  const uint8_t pins[] = {hw.sensorPin, hw.tamperPin, hw.batteryPin, hw.sensor2Pin};
+  const uint8_t pins[] = {hw.sensorPin, hw.tamperPin, hw.batteryPin, hw.sensor2Pin, hw.chargePin, hw.fullPin, hw.panelPin};
   for (uint8_t pin : pins)
     if (pin < 64 && (boardPins >> pin) & 1) {
       if (why) *why = "a pin this board uses for its screen, LED or forget button";

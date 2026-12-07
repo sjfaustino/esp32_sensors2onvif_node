@@ -78,6 +78,31 @@ static void reserveNumbers() {
 
 // ---- the board, as a wake sees it ----
 
+static int batteryMv() {
+  uint8_t pin = hardware().batteryPin;
+  return pin == S2O_PIN_NONE ? -1 : (int)(analogReadMilliVolts(pin) * NP_BATTERY_DIVIDER);  // -1: unknown
+}
+
+static int panelMv() {
+  uint8_t pin = hardware().panelPin;
+  return pin == S2O_PIN_NONE ? -1 : (int)analogReadMilliVolts(pin) * NP_PANEL_DIVIDER;
+}
+
+// The charger's outputs, read with the chip's pull-up and let go of again, so it draws nothing while the node sleeps.
+static bool pinLow(uint8_t pin) {
+  if (pin == S2O_PIN_NONE) return false;
+  pinMode(pin, INPUT_PULLUP);
+  delayMicroseconds(50);
+  bool low = digitalRead(pin) == LOW;
+  pinMode(pin, INPUT);
+  return low;
+}
+
+static uint8_t chargeState() {
+  const S2oHardware& hw = hardware();
+  return npCharge(hw.chargePin != S2O_PIN_NONE, pinLow(hw.chargePin), hw.fullPin != S2O_PIN_NONE, pinLow(hw.fullPin));
+}
+
 class Board : public NwBoard {
  public:
   bool inputOn(int i) override { return ::inputOn(INPUTS[i]); }
@@ -173,6 +198,13 @@ class Board : public NwBoard {
     info.hardware = hardware();
     info.hasFresh = true;  // the hub's number from the confirmation just now: a recording of this info will not count later
     info.fresh = kept.fresh;
+    // The battery's voltage and a solar charger's state, after the extras, which a hub that reads them takes: one from
+    // before solar ignores them.
+    info.takesSolar = true;
+    int mv = batteryMv(), panel = panelMv();
+    info.millivolts = mv > 0 && mv < 65536 ? (uint16_t)mv : 0;
+    info.panelMillivolts = panel > 0 && panel < 65536 ? (uint16_t)panel : 0;
+    info.charge = chargeState();
     s2oSetText(info.version, VERSION);
     uint8_t body[S2O_INFO_MAX], message[S2O_SEALED_EXTRA + S2O_INFO_MAX];
     int len = s2oSeal(nodeKey(), ownMac(), ++kept.counter, body, s2oInfoBody(info, body), false, message);
@@ -220,7 +252,8 @@ class Board : public NwBoard {
       static Heard h;  // too big for the stack; the loop alone uses it
       while ((left = npTimeLeft(start, CONFIRM_WAIT_MS, ::millis())) > 0 && takeHeard(left, h)) {
         S2oHardware offered;
-        if (memcmp(h.from, pairing().hubMac, 6) != 0 || (h.len != S2O_HARDWARE_LEN && h.len != S2O_HARDWARE_LEN_MORE) ||
+        if (memcmp(h.from, pairing().hubMac, 6) != 0 ||
+            (h.len != S2O_HARDWARE_LEN && h.len != S2O_HARDWARE_LEN_MORE && h.len != S2O_HARDWARE_LEN_SOLAR) ||
             !s2oSignatureOk(nodeKey(), ownMac(), h.data, h.len) || !s2oReadHardware(h.data, h.len - S2O_SIG_LEN, offered))
           continue;
         const char* why = nullptr;
@@ -238,11 +271,6 @@ class Board : public NwBoard {
 };
 
 // ---- each wake ----
-
-static int batteryMv() {
-  uint8_t pin = hardware().batteryPin;
-  return pin == S2O_PIN_NONE ? -1 : (int)(analogReadMilliVolts(pin) * NP_BATTERY_DIVIDER);  // -1: unknown
-}
 
 void setup() {
   Serial.begin(115200);

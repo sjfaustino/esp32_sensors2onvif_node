@@ -43,6 +43,14 @@ struct NpCell {
   int emptyMv, fullMv, stopMv, resumeMv;
 };
 NpCell npCell(uint8_t cell);  // S2oCell; for none, a lithium cell's, never used as no pin is read
+// A solar charger's state from its outputs, each low while so: CHRG while it charges, DONE once full. A pin not wired
+// is S2O_PIN_NONE; with neither, unknown. Both read high: no sun, or a panel that gives nothing.
+inline uint8_t npCharge(bool chargeWired, bool chargeLow, bool fullWired, bool fullLow) {
+  if (!chargeWired && !fullWired) return S2O_CHARGE_UNKNOWN;
+  return fullWired && fullLow ? S2O_CHARGE_FULL : chargeWired && chargeLow ? S2O_CHARGE_ON : S2O_CHARGE_OFF;
+}
+// The panel read through a divider whose upper resistor is twice the lower, so the pin sees a third of its voltage.
+const int NP_PANEL_DIVIDER = 3;
 
 // Whether settings from the hub may replace those the node runs: newer than them, so a recording played back cannot set
 // them back, able to work on this chip (s2oHardwareValid), and on no pin the board itself uses, one bit per GPIO in

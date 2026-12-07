@@ -5,6 +5,13 @@ from 1.0.0; before that, a new minor version may need the hub's newest release. 
 
 ## [Unreleased]
 
+### Added
+
+- **A solar charger read**: wired to a charger's CHRG and DONE outputs, such as a CN3791's, and if you like to the
+  panel through a 2:1 divider, the node tells the hub with each report its battery's voltage, whether it charges or is
+  full, and the panel's voltage, for the hub's solar forecast and its warning of a panel not charging. The three pins
+  are set under the node's Hardware on the hub, as its other pins are. A hub from before ignores them.
+
 ### Fixed
 
 - A node kept sending to its hub's old address after the hub's board was replaced and restored from a backup, with the

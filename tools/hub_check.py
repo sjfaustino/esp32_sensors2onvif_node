@@ -160,6 +160,13 @@ def main():
             check("the node's info played back later is ignored", tree_node().get('hwRuns') == '1,4,3,4,1,1'
                   and next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {}).get('sensor') == 'HC-SR501', tree_node())
 
+            # A solar charger's state and the battery's voltage, after the info's extras: the hub shows them.
+            radio(node.ask(f'info 21600 1 HC-SR501 sim {fresh[0]} extras solar').split()[1])
+            row = next((n for n in json.loads(api('GET', '/api/espnow')[1])['nodes'] if n['node'] == FOLDER), {})
+            solar = row.get('solar') or {}
+            check("the hub takes the node's charging and battery voltage", row.get('takesSolar') is True and solar.get('charge') == 'charging'
+                  and solar.get('mv') == 3920, row)
+
             # An update: this project's own C6 firmware, put on the hub, fetched by the node part by part.
             if not os.path.exists(C6_FIRMWARE):
                 print('SKIP the update: build the esp32c6 environment first')
